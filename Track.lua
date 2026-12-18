@@ -109,8 +109,8 @@ local function Note(boss, amount)
 end
 
 -- Is this boss out of today's plans? Yes if Real+ saw it pay, if you ticked it or skipped its dungeon by hand, if
--- the game's own instance records list it as killed today (Extra/Logic2.lua), or if Nova Instance Tracker's note
--- says it paid (Extra/Logic1.lua).
+-- the game's own instance records list it as killed today or its learned "paid today" flag is on (both
+-- Extra/Logic2.lua), or if Nova Instance Tracker's note says it paid (Extra/Logic1.lua).
 function RP.Paid(boss)
     local c = RP.C
     if not c then return false end
@@ -118,6 +118,7 @@ function RP.Paid(boss)
     if c.ticked[boss.id] then return true end
     if c.marked[boss.dungeon.key] then return true end
     if RP.GamePaid ~= nil and RP.GamePaid(boss) then return true end
+    if RP.FlagPaid ~= nil and RP.FlagPaid(boss) then return true end
     return RP.NovaPaid ~= nil and RP.NovaPaid(boss) or false
 end
 

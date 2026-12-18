@@ -408,6 +408,74 @@ mock.fire('LOOT_SLOT_CLEARED', 1)
 mock.run(3)
 check('recorder: a Real with no flag change says so', ev('RP.ProbeLines(12)[1]') == 'Recorder: Vectus (10432): no flag changed', ev('RP.ProbeLines(12)[1]'))
 mock.loot = lua.eval('{}')
+# --- (Update 9) learning the "paid today" flags and reading the day from them
+flagof = lambda boss: (ev('RP.DB.flags[%d] and RP.DB.flags[%d].flag' % (boss, boss)), ev('RP.DB.flags[%d] and RP.DB.flags[%d].daily' % (boss, boss)))
+check('the single flag that turned on with Marduk\'s Real was learned, and waits for a reset', flagof(10433) == (91234, None), flagof(10433))
+check('a Real with no flag change teaches nothing', ev('RP.DB.flags[10432]') is None)
+lua.execute('mock.flags = { [100] = true, [200] = true, [83934] = true }')
+mock.resetIn = 500
+
+
+def loot(npc, *flags):
+    mock.loot = lua.eval('{ { real = true, amount = 1, npc = %d } }' % npc)
+    mock.fire('LOOT_READY')
+    mock.fire('LOOT_SLOT_CLEARED', 1)
+    for fl in flags:
+        lua.execute('mock.flags[%d] = true' % fl)
+    mock.run(3)
+    mock.loot = lua.eval('{}')
+
+
+mock.fire('PLAYER_ENTERING_WORLD')
+mock.run(6)
+loot(11622, 83973)           # Rattlegore: one flag
+loot(10503, 83961, 55555)    # Jandice: two flags at once, so neither is taken
+loot(10505, 83990)           # Malicia: a flag that will turn out not to be daily
+check('learned: Rattlegore 83973; two flags at once teach nothing', flagof(11622) == (83973, None) and ev('RP.DB.flags[10503]') is None
+      and flagof(10505) == (83990, None), (flagof(11622), flagof(10505)))
+check('an untrusted flag marks nothing by itself', ev('RP.FlagPaid(RP.BY_NPC[11622])') is False)
+lines = [l for l in lua.eval('RP.FlagLines()').values()]
+check('debug lists what is learned, the flags on in the block, and the bosses looted',
+      lines[0] == 'Flags learned: 3 (0 trusted)' and lines[1] == '  10433=91234? 10505=83990? 11622=83973?'
+      and lines[2] == 'Flags on now, 83900 to 84200: 83934 83961 83973 83990'
+      and lines[3] == 'Looted today (boss ids): 10432 10433 10503 10505 11622', lines)
+# the reset passes: the game clears the daily flags; 83990 stays on; Marduk's was learned for a reset already gone
+lua.execute('mock.flags[83973] = nil; mock.flags[83961] = nil; mock.flags[91234] = nil')
+mock.resetIn = 400  # (the fake game's countdown stands still, so the reset is walked through by hand)
+lua.execute('RP.CheckReset()')
+mock.resetIn = 86400
+mock.run(600)
+mock.fire('PLAYER_ENTERING_WORLD')
+mock.run(6)
+check('after the reset: off again means daily and trusted; still on means not daily',
+      flagof(11622) == (83973, True) and flagof(10505) == (83990, False) and ev('next(RP.C.looted)') is None, (flagof(11622), flagof(10505)))
+check('nothing is on, so nothing is marked', left('scholo') == 13 and has('87|r of 87 left today'), texts())
+lua.execute('mock.flags[83973] = true; mock.flags[83990] = true')  # looted with Real+ off, or before it was installed
+mock.run(5)
+lua.execute('RP.Fire("RP_CHANGED")')
+check('a trusted flag that is on marks its boss done, with no note from Real+', left('scholo') == 12 and ev('RP.C.looted[11622]') is None
+      and has('86|r of 87 left today') and ev('RP.Paid(RP.BY_NPC[10505])') is False, texts())
+lua.execute('RP.Tick(RP.BY_NPC[11622])')
+check('a boss the game flags as paid cannot be unticked by hand', left('scholo') == 12 and ev('next(RP.C.ticked)') is None)
+lines = [l for l in lua.eval('RP.FlagLines()').values()]
+check('debug marks trusted and not-daily flags', lines[0] == 'Flags learned: 3 (1 trusted)' and lines[1] == '  10433=91234? 10505=83990x 11622=83973*', lines)
+# another character: a flag learned there is not judged here, a trusted one is used here
+lua.execute('RP.DB.flags[10506] = { flag = 83960, on = mock.now - 90000, reset = mock.now - 3000, char = "Other-Forever" }')
+mock.fire('PLAYER_ENTERING_WORLD')
+mock.run(6)
+check('a flag learned on another character is left for that character to judge', flagof(10506) == (83960, None), flagof(10506))
+lua.execute('RP.DB.flags = {}; RP.DB.probe = { [11622] = { name = "Rattlegore", flags = { 83973 }, at = mock.now - 600 }, [10508] = { name = "Ras Frostwhisper", flags = { 83975 }, at = mock.now - 600 } }')
+mock.resetIn = 80000  # 6400 seconds into the day, so a recording from 600 seconds ago is today's
+mock.fire('PLAYER_ENTERING_WORLD')
+mock.run(6)
+mock.resetIn = 86400
+check("what Update 8's recorder wrote today is taken over when the flag is on for this character", flagof(11622) == (83973, None)
+      and ev('RP.DB.flags[11622].char') == 'Petco-Forever' and ev('RP.DB.flags[10508]') is None, flagof(11622))
+lua.execute('mock.flags[83973] = nil; mock.flags[83990] = nil; RP.DB.flags = {}; RP.DB.probe = {}')
+mock.run(5)
+lua.execute('RP.C.looted = {}; RP.Fire("RP_CHANGED")')
+check('no errors after learning flags', not errors() and left('scholo') == 13, errors())
+
 lua.execute('RP.C.looted = {}; RP.C.pick = "Weakness Analyzer"; RP.Fire("RP_CHANGED")')
 check('no errors after the records and the recorder', not errors(), errors())
 

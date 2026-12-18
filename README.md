@@ -28,8 +28,11 @@ per character, and wipes it at the daily reset:
   dungeon you are standing in), Real+ counts those too.
 - Anything it still missed, you tick by hand.
 
-`/realplus debug` prints what each of these found. It also lists, per boss, which of the game's hidden "done today"
-flags turned on when its Real landed: if Reals have such flags, a later version can read the whole day from them.
+- The game keeps a hidden "paid today" flag per boss. Real+ learns each boss's flag the first time you loot its Real,
+  checks after the next reset that the flag went off again (so it really is a daily one), and from then on reads
+  that boss straight from the game, on every character, whether or not Real+ was running when you killed it.
+
+`/realplus debug` prints what each of these found, the flags it has learned and the flags that are on right now.
 
 ## Which dungeons it lists
 

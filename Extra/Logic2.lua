@@ -148,11 +148,14 @@ RP.On("RP_NOTED", function(boss, amount)
             if not now then return end
             snap = now
             if not before then return end
-            local new = {}
+            local all = {}
             for id in pairs(now) do
-                if not before[id] and #new < PROBE_FLAGS then new[#new + 1] = id end
+                if not before[id] then all[#all + 1] = id end
             end
-            table.sort(new)
+            table.sort(all)
+            if RP.LearnFlag then RP.LearnFlag(boss, all) end
+            local new = {}
+            for i = 1, math.min(#all, PROBE_FLAGS) do new[i] = all[i] end
             local probe = type(RP.DB.probe) == "table" and RP.DB.probe or {}
             RP.DB.probe = probe
             local count = 0
@@ -190,5 +193,134 @@ function RP.ProbeLines(max)
         out[#out + 1] = "Recorder: " .. tostring(p.name) .. " (" .. id .. "): "
             .. (#parts > 0 and table.concat(parts, " ") or "no flag changed")
     end
+    return out
+end
+
+---------------------------------------------------------------------------
+-- 3. (Update 9) Learning the flags and reading the day from them
+--
+-- Jay's first recording (Dec 18): Rattlegore's Real turned on flag 83973, and nothing else. The quest Pix gives for
+-- your first Real is 83934, so that flag sits in the Reals' own block of ids: it looks like the game's "this boss
+-- paid you today" mark. Wowhead lists no such quests, so there is no table to copy: Real+ learns it boss by boss.
+--   * A Real lands and exactly one flag turned on: that flag is noted for the boss (RealPlusDB.flags, shared by
+--     your characters), with the character and the time of the next reset.
+--   * After that reset, on the same character, before the boss is looted again: flag off means it is a daily flag
+--     (kept, and trusted from then on); flag still on means it is something else (not used).
+--   * A trusted flag that is on = that boss has paid today, on any character, whether or not Real+ was running.
+-- /realplus debug lists what is learned ("*" trusted, "?" waiting for a reset, "x" not daily) and every flag that
+-- is on in the Reals' block right now.
+---------------------------------------------------------------------------
+local BLOCK_FROM, BLOCK_TO = 83900, 84200
+
+local function FlagOn(flag)
+    if not (C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted) then return false end
+    local ok, v = pcall(C_QuestLog.IsQuestFlaggedCompleted, flag)
+    return ok and not Secret(v) and v == true
+end
+
+local function Learned()
+    if not RP.DB then return nil end
+    if type(RP.DB.flags) ~= "table" then RP.DB.flags = {} end
+    return RP.DB.flags
+end
+
+-- called by the recorder with every flag that turned on with this boss's Real
+function RP.LearnFlag(boss, new)
+    local flags = Learned()
+    if not flags or #new ~= 1 then return end
+    local flag, e = new[1], flags[boss.id]
+    if e and e.daily == true then return end                     -- a trusted one stands
+    if e and e.flag == flag and e.daily == nil then return end   -- already waiting for its reset
+    local left = RP.SecondsToReset and RP.SecondsToReset() or nil
+    if not left then return end
+    local now = RP.Time()
+    flags[boss.id] = { flag = flag, on = now, reset = now + left, char = RP.KEY }
+end
+
+-- after a reset: is each flag learned yesterday off again?
+local function Judge()
+    local c, flags = RP.C, Learned()
+    if not (c and flags) then return end
+    RP.CheckReset()
+    local now = RP.Time()
+    for id, e in pairs(flags) do
+        if type(e) == "table" and e.daily == nil and e.char == RP.KEY and type(e.reset) == "number"
+            and now > e.reset + 60 and now < e.reset + 86400 - 60 and c.looted[id] == nil then
+            e.daily = not FlagOn(e.flag)
+        end
+    end
+end
+
+-- What Update 8's recorder wrote down today counts as learned too (it is how Rattlegore's flag was found): a boss
+-- with a single flag, recorded since the last reset, whose flag is on for this character right now.
+local function Seed()
+    local flags, probe = Learned(), RP.DB and RP.DB.probe
+    local left = RP.SecondsToReset and RP.SecondsToReset() or nil
+    if not (flags and type(probe) == "table" and left) then return end
+    local now = RP.Time()
+    for id, p in pairs(probe) do
+        if not flags[id] and type(p) == "table" and type(p.flags) == "table" and #p.flags == 1 and type(p.at) == "number"
+            and p.at > now + left - 86400 and FlagOn(p.flags[1]) then
+            flags[id] = { flag = p.flags[1], on = p.at, reset = now + left, char = RP.KEY }
+        end
+    end
+end
+
+local function SafeJudge()
+    local ok, err = pcall(function() Seed(); Judge() end)
+    if not ok then RP.Oops(err) end
+end
+
+RP.On("RP_LOGIN", function() C_Timer.After(5, SafeJudge) end)
+RP.On("PLAYER_ENTERING_WORLD", function() C_Timer.After(5, SafeJudge) end)
+
+-- which bosses have a trusted flag on (looked up afresh every few seconds, not on every redraw)
+local paid, paidAt = {}, nil
+function RP.FlagPaid(boss)
+    local flags = Learned()
+    if not flags then return false end
+    local now = GetTime()
+    if not paidAt or now - paidAt > 3 or now < paidAt then
+        paid, paidAt = {}, now
+        for id, e in pairs(flags) do
+            if type(e) == "table" and e.daily == true and FlagOn(e.flag) then paid[id] = true end
+        end
+    end
+    return paid[boss.id] == true
+end
+
+-- for /realplus debug
+function RP.FlagLines()
+    local out = {}
+    SafeJudge()
+    paidAt = nil
+    local flags = Learned() or {}
+    local ids, trusted = {}, 0
+    for id, e in pairs(flags) do
+        if type(e) == "table" then
+            ids[#ids + 1] = id
+            if e.daily == true then trusted = trusted + 1 end
+        end
+    end
+    table.sort(ids)
+    out[#out + 1] = "Flags learned: " .. #ids .. " (" .. trusted .. " trusted)"
+    local line = {}
+    for i, id in ipairs(ids) do
+        local e = flags[id]
+        line[#line + 1] = id .. "=" .. tostring(e.flag) .. (e.daily == true and "*" or (e.daily == false and "x" or "?"))
+        if #line == 6 or i == #ids then
+            out[#out + 1] = "  " .. table.concat(line, " ")
+            line = {}
+        end
+    end
+    local on = {}
+    for flag = BLOCK_FROM, BLOCK_TO do
+        if FlagOn(flag) then on[#on + 1] = flag end
+    end
+    out[#out + 1] = "Flags on now, " .. BLOCK_FROM .. " to " .. BLOCK_TO .. ": " .. (#on > 0 and table.concat(on, " ") or "none")
+    local looted = {}
+    for id in pairs(RP.C and RP.C.looted or {}) do looted[#looted + 1] = id end
+    table.sort(looted)
+    out[#out + 1] = "Looted today (boss ids): " .. (#looted > 0 and table.concat(looted, " ") or "none")
     return out
 end

@@ -94,7 +94,7 @@ local function InitDB()
     c.marked = type(c.marked) == "table" and c.marked or {}
     c.ticked = type(c.ticked) == "table" and c.ticked or {}
     c.tab = c.tab == "crates" and c.tab or "gear" -- (the Today tab is gone since Update 7)
-    RP.DB, RP.C = db, c
+    RP.DB, RP.C, RP.KEY = db, c, key
 end
 
 RP.On("ADDON_LOADED", function(name)
@@ -128,8 +128,11 @@ local function Debug()
         .. ", bosses noted today " .. paid)
     if RP.NovaStatus then print("  " .. RP.NovaStatus()) end
     if RP.GameStatus then print("  " .. RP.GameStatus()) end
+    if RP.FlagLines then
+        for _, line in ipairs(RP.FlagLines()) do print("  " .. line) end
+    end
     if RP.ProbeLines then
-        for _, line in ipairs(RP.ProbeLines(12)) do print("  " .. line) end
+        for _, line in ipairs(RP.ProbeLines(6)) do print("  " .. line) end
     end
     local errors = RP.DB and RP.DB.errors or {}
     if #errors == 0 then print("  no errors noted") end
