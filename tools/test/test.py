@@ -579,6 +579,48 @@ mock.run(6)
 lua.execute('RP.C.looted = {}; RP.C.marked = {}; RP.DB.probe = {}; RP.DB.flags = {}; RP.DB.instances = nil; RP.C.pick = "Weakness Analyzer"; RP.Fire("RP_CHANGED")')
 check('no errors after walking around', not errors() and ev('RP.HereStatus()') == 'Where: not in a dungeon', errors())
 
+# --- (Update 12) Dungeon Journal's own note of looted Reals counts too
+check('without Dungeon Journal: nothing borrowed', ev('RP.JournalStatus()') == 'Dungeon Journal: not found (Real+ uses its own note only)'
+      and left('scholo') == 13, ev('RP.JournalStatus()'))
+lua.execute('''mock.dj = { ["Kirtonos the Herald"] = true, ["Rattlegore"] = true, ["Grand Crusader Dathrohan"] = true, ["Hazzas"] = true,
+    ["Edwin VanCleef"] = true, ["King Gordok"] = true }
+ForeverDungeonJournal_NS = {
+    ORDER = { "The Deadmines", "Scholomance", "Stratholme: Living", "Sunken Temple", "Dire Maul: North" },
+    RealDungeon = function(name) return name ~= "The Deadmines" end,
+    RealEntries = function(name)
+        if name == "Scholomance" then
+            return { { members = { "Kirtonos the Herald" } }, { members = { "Jandice Barov" } }, { members = { "Rattlegore" } } }
+        elseif name == "Stratholme: Living" then
+            return { { key = "Balnazzar", members = { "Grand Crusader Dathrohan", "Balnazzar" } }, { members = { "Timmy the Cruel" } } }
+        elseif name == "Sunken Temple" then
+            return { { key = "Morphaz & Hazzas", members = { "Hazzas", "Morphaz" } }, { members = { "Somebody New" } } }
+        elseif name == "Dire Maul: North" then
+            return { { members = { "King Gordok" }, worth = 3 } }
+        end
+        return { { members = { "Edwin VanCleef" } } }
+    end,
+    RealLooted = function(dungeon, boss) return mock.dj[boss] == true end,
+}''')
+check('the bosses the journal has as looted today are done, pairs and other names included',
+      ev('RP.JournalStatus()') == 'Dungeon Journal: found, it has 5 bosses as looted today' and left('scholo') == 11
+      and left('stratlive') == 7 and left('st') == 5 and left('dmnorth') == 0 and ev('next(RP.C.looted)') is None, ev('RP.JournalStatus()'))
+lua.execute('RP.Fire("RP_CHANGED")')
+check('and the window counts them', has('80|r of 87 left today'), texts())
+lua.execute('RP.Tick(RP.BY_NPC[10506])')
+check('a boss the journal has as done cannot be unticked by hand', left('scholo') == 11 and ev('next(RP.C.ticked)') is None)
+lua.execute('mock.dj["Jandice Barov"] = true')
+check('it is asked again only every few seconds', left('scholo') == 11)
+mock.run(6)
+check('and then sees what changed', left('scholo') == 10)
+lua.execute('ForeverDungeonJournal_NS.RealEntries = function() error("changed in a later version") end')
+check('a journal that answers differently is ignored quietly', ev('RP.JournalStatus()') == 'Dungeon Journal: found, it has 0 bosses as looted today'
+      and left('scholo') == 13 and not errors(), (ev('RP.JournalStatus()'), errors()))
+lua.execute('ForeverDungeonJournal_NS = { RealLooted = true }')
+check('an older journal without Real tracking counts as not found', ev('RP.JournalStatus()').startswith('Dungeon Journal: not found'))
+lua.execute('ForeverDungeonJournal_NS = nil; mock.dj = nil')
+check('gone again: nothing borrowed', ev('RP.JournalStatus()').startswith('Dungeon Journal: not found') and left('scholo') == 13 and not errors(), errors())
+lua.execute('RP.Fire("RP_CHANGED")')
+
 # --- (Update 4) Nova Instance Tracker's own note counts too
 check('without Nova: nothing borrowed', ev('RP.NovaStatus()').startswith('Nova Instance Tracker: not found'))
 lua.execute('''NIT = { data = { myChars = { Petco = { bossKills = {
@@ -648,10 +690,10 @@ ms = (time.time() - t0) * 1000 / 300
 check('a redraw takes under 1 ms (%.3f ms)' % ms, ms < 1.0)
 
 # --- lint: no global written by accident, none read that the game doesn't have
-allowed_unknown = {'issecretvalue', 'GetAddOnMetadata', 'GetItemCount', 'C_MerchantFrame', 'RealPlusDB', 'NIT'}
+allowed_unknown = {'issecretvalue', 'GetAddOnMetadata', 'GetItemCount', 'C_MerchantFrame', 'RealPlusDB', 'NIT', 'ForeverDungeonJournal_NS'}
 unknown = sorted(k for k in mock.unknown.keys() if k not in allowed_unknown)
 check('reads no global the game lacks', not unknown, unknown)
-ours = {'RealPlusDB', 'RealPlus_Toggle', 'SLASH_REALPLUS1', 'RealPlusFrame', 'RealPlusMinimapButton', 'NIT'}
+ours = {'RealPlusDB', 'RealPlus_Toggle', 'SLASH_REALPLUS1', 'RealPlusFrame', 'RealPlusMinimapButton', 'NIT', 'ForeverDungeonJournal_NS'}
 leaked = lua.eval('''(function() local out = {} for k in pairs(_G) do if not mock.base[k] then out[#out + 1] = k end end return table.concat(out, " ") end)()''')
 leaked = sorted(k for k in leaked.split() if k not in ours and k != 'RP')
 check('writes no global but its own', not leaked, leaked)

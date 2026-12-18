@@ -25,8 +25,8 @@ per character, and wipes it at the daily reset:
 - Taking a Real from a boss's corpse marks that boss paid.
 - A listed boss whose corpse holds no Real has already paid today, so opening it marks it too.
 
-- If Nova Instance Tracker is installed, Real+ reads its note of looted bosses too, so runs from before Real+
-  was installed still count.
+- If Dungeon Journal or Nova Instance Tracker is installed, Real+ reads their notes of looted bosses too, so runs
+  from before Real+ was installed, or from a day it was off, still count.
 - Where the game itself lists a dungeon's bosses as killed today (its saved-instances list, or the lock of the
   dungeon you are standing in), Real+ counts those too.
 - Anything it still missed, you tick by hand.

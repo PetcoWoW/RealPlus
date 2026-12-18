@@ -110,7 +110,8 @@ end
 
 -- Is this boss out of today's plans? Yes if Real+ saw it pay, if you ticked it or skipped its dungeon by hand, if
 -- the game's own instance records list it as killed today or its learned "paid today" flag is on (both
--- Extra/Logic2.lua), or if Nova Instance Tracker's note says it paid (Extra/Logic1.lua).
+-- Extra/Logic2.lua), or if another addon's note says it paid: Dungeon Journal's (Extra/UI2.lua) or Nova Instance
+-- Tracker's (Extra/Logic1.lua).
 -- own: leave the dungeon's skip out of it (the side panel shows a skipped dungeon's real ticks)
 function RP.Paid(boss, own)
     local c = RP.C
@@ -120,6 +121,7 @@ function RP.Paid(boss, own)
     if not own and c.marked[boss.dungeon.key] then return true end
     if RP.GamePaid ~= nil and RP.GamePaid(boss) then return true end
     if RP.FlagPaid ~= nil and RP.FlagPaid(boss) then return true end
+    if RP.JournalPaid ~= nil and RP.JournalPaid(boss) then return true end
     return RP.NovaPaid ~= nil and RP.NovaPaid(boss) or false
 end
 

@@ -127,6 +127,7 @@ local function Debug()
     print("  Reals " .. tostring(RP.Reals and RP.Reals()) .. ", tab " .. tostring(c.tab) .. ", picked " .. tostring(c.pick)
         .. ", bosses noted today " .. paid)
     if RP.NovaStatus then print("  " .. RP.NovaStatus()) end
+    if RP.JournalStatus then print("  " .. RP.JournalStatus()) end
     if RP.HereStatus then print("  " .. RP.HereStatus()) end
     if RP.GameStatus then print("  " .. RP.GameStatus()) end
     if RP.FlagLines then
