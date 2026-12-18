@@ -92,7 +92,7 @@ local function InitDB()
     db.chars[key] = c
     c.looted = type(c.looted) == "table" and c.looted or {}
     c.marked = type(c.marked) == "table" and c.marked or {}
-    c.tab = (c.tab == "crates" or c.tab == "today") and c.tab or "gear"
+    c.tab = c.tab == "crates" and c.tab or "gear" -- (the Today tab is gone since Update 7)
     RP.DB, RP.C = db, c
 end
 

@@ -49,7 +49,8 @@ local function new(kind, name, parent)
 end
 
 -- a tooltip keeps its lines so a test can read them: { left, right, r, g, b }
-function m:SetOwner() self.__lines = {} end
+function m:SetOwner(owner) self.__lines = {}; self.__owner = owner end
+function m:IsOwned(owner) return self.__owner == owner end
 function m:AddLine(text, r, g, b) self.__lines = self.__lines or {}; self.__lines[#self.__lines + 1] = { left = text, r = r, g = g, b = b } end
 function m:AddDoubleLine(left, right, r, g, b) self.__lines = self.__lines or {}; self.__lines[#self.__lines + 1] = { left = left, right = right, r = r, g = g, b = b } end
 function m:SetScript(s, fn) self.__scripts[s] = fn end

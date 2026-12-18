@@ -269,7 +269,7 @@ tip = {l.left: l for l in lua.eval('GameTooltip.__lines').values()}
 k, j = tip.get('Kirtonos the Herald'), tip.get('Jandice Barov')
 orange = lambda l: l is not None and l.r > 0.9 and 0.5 < l.g < 0.65 and l.b < 0.3
 check('hover: Kirtonos is orange, still +1, with why under him', orange(k) and k.right == '+1' and '   needs Blood of Innocents' in tip, list(tip))
-check('hover: an ordinary boss is white, no reason line', j is not None and j.r == 1 and j.g == 1 and j.b == 1 and len(tip) == 1 + 13 + 1, len(tip))
+check('hover: an ordinary boss is white, no reason line', j is not None and j.r == 1 and j.g == 1 and j.b == 1 and len(tip) == 1 + 13 + 1 + 1, len(tip))
 lua.execute('RP.C.looted[10506] = 1; RP.Fire("RP_CHANGED")')
 enter(r)
 tip = {l.left: l for l in lua.eval('GameTooltip.__lines').values()}
@@ -281,21 +281,53 @@ click('Gear')
 drop = f.GetScript(f, 'OnDragStop'); drop(f)
 check('dragging it keeps it by its top left corner', ev('RP.C.pos.x') == 321 and ev('RP.C.pos.y') == 654)
 
-# --- (Update 4) Today: mark a dungeon done by hand, hover for its bosses
-check('click Today', click('Today') and has('Click a dungeon you already ran today.') and has('87|r of 87 left today'), texts())
-cell = lua.eval('''function(name) for _, o in ipairs(mock.objects) do
-    if o.__kind == "Button" and o.d and o.d.name == name and mock.visible(o) then return o end end end''')
-c = cell('Scholomance')
-check('Today lists every dungeon with what it pays', c is not None and c.reals.__text == '+13' and cell('Blackrock Depths').reals.__text == '+11')
-c.Click(c)
-check('a click marks it done for today', c.reals.__text == 'done' and has('74|r of 87 left today') and ev('RP.C.marked.scholo') is True, texts())
-enter = c.GetScript(c, 'OnEnter'); enter(c)
-check('hovering lists its bosses without error', not errors(), errors())
+# --- (Update 7) no Today tab: click a dungeon's row to skip it today, and the plan fills up from what is left
+check('the Today tab is gone', not click('Today') and 'Today' not in texts(), texts())
+lua.execute('RP.C.pick = "Cutthroat\'s Signet"; RP.Fire("RP_CHANGED")')
+planned = lambda cost: [ev('RP.GearPlan(%d).rows[%d].name' % (cost, i)) for i in range(1, ev('#RP.GearPlan(%d).rows' % cost) + 1)]
+tiplines = lambda: [l.left for l in lua.eval('GameTooltip.__lines').values()]
+
+
+def press(r, button='LeftButton', drag=False):
+    r.GetScript(r, 'OnMouseDown')(r, button)
+    if drag:
+        r.GetScript(r, 'OnDragStart')(r)
+        r.GetScript(r, 'OnDragStop')(r)
+    r.GetScript(r, 'OnMouseUp')(r, button)
+
+
+check('Ring (33 to go): three runs, Blackrock Depths among them', planned(75) == ['Scholomance', 'Blackrock Depths', 'Lower Blackrock Spire']
+      and has('Ring today in 3 runs') and '+34' in texts() and not has('skipped'), texts())
+r = row('Blackrock Depths')
+r.GetScript(r, 'OnEnter')(r)
+check('hover says what a click does', tiplines()[0] == 'Blackrock Depths' and tiplines()[-1] == 'Click to skip it today', tiplines())
+press(r, drag=True)
+check('dragging a row moves the window and skips nothing', planned(75)[1] == 'Blackrock Depths' and not has('skipped'), texts())
+press(r, 'RightButton')
+check('a right click skips nothing', planned(75)[1] == 'Blackrock Depths' and not has('skipped'), texts())
+press(r)
+check('a click skips it and the plan fills up from what is left',
+      planned(75) == ['Scholomance', 'Lower Blackrock Spire', 'Stratholme (Living)', 'Stratholme (Undead)']
+      and has('Ring today in 4 runs') and '+38' in texts() and row('Blackrock Depths') is None and ev('RP.C.marked.brd') is True, texts())
+check('the window says one is skipped, and the day is 11 smaller', '1 skipped' in texts() and has('76|r of 87 left today'), texts())
+check('the tooltip follows to the dungeon now on that row', tiplines()[0] == 'Lower Blackrock Spire', tiplines())
+lua.execute('RP.C.looted[10506] = 1; RP.Fire("RP_CHANGED")')  # Kirtonos, to see that bringing dungeons back keeps the loot note
 click('Crates')
-check('Crates leaves a done dungeon out', ev('#RP.CratePlan().rows') == 6 and ev('RP.CratePlan().gain') == 38 and not has('Scholomance'), texts())
-click('Today')
-c.Click(c)
-check('a second click undoes it', c.reals.__text == '+13' and has('87|r of 87 left today') and ev('RP.C.marked.scholo') is None, texts())
+check('Crates shows the skip too', '1 skipped' in texts() and ev('#RP.CratePlan().rows') == 7, texts())
+press(row('Scholomance'))
+check('Crates: a click skips there as well', ev('#RP.CratePlan().rows') == 6 and ev('RP.CratePlan().gain') == 38
+      and row('Scholomance') is None and '2 skipped' in texts(), texts())
+click('Gear')
+check('a dungeon skipped on Crates is out of the Gear plan too', 'Scholomance' not in planned(75) and 'Blackrock Depths' not in planned(75), planned(75))
+sk = lua.eval("""(function() for _, o in ipairs(mock.objects) do
+    if o.__kind == "Button" and o.label and o.label.__text == "2 skipped" and mock.visible(o) then return o end end end)()""")
+sk.GetScript(sk, 'OnEnter')(sk)
+check('hovering "2 skipped" names them', tiplines() == ['Skipped today', 'Scholomance', 'Blackrock Depths', 'Click to bring them back'], tiplines())
+check('clicking it brings them all back', click('2 skipped') and ev('next(RP.C.marked)') is None and not has('skipped')
+      and planned(75) == ['Scholomance', 'Blackrock Depths', 'Lower Blackrock Spire'] and has('86|r of 87 left today'), texts())
+check('bringing dungeons back keeps what was looted', ev('RP.C.looted[10506]') == 1)
+lua.execute('RP.C.looted = {}; RP.C.pick = "Weakness Analyzer"; RP.Fire("RP_CHANGED")')
+check('no errors after skipping', not errors(), errors())
 
 # --- (Update 4) Nova Instance Tracker's own note counts too
 check('without Nova: nothing borrowed', ev('RP.NovaStatus()').startswith('Nova Instance Tracker: not found'))
@@ -306,7 +338,7 @@ lua.execute('''NIT = { data = { myChars = { Petco = { bossKills = {
     [10503] = { resetTime = mock.now + 5000 },                                 -- killed, not looted
 } } } } }; RP.Fire("RP_CHANGED")''')
 check('Nova: two bosses looted today are counted, an expired one and an unlooted one are not',
-      cell('Scholomance').reals.__text == '+11' and has('85|r of 87 left today')
+      left('scholo') == 11 and has('85|r of 87 left today')
       and ev('RP.NovaStatus()') == 'Nova Instance Tracker: found, it has 2 bosses as looted today', (texts(), ev('RP.NovaStatus()')))
 lua.execute('NIT = { data = "broken" }; RP.Fire("RP_CHANGED")')
 check('Nova: data in an unknown shape is ignored quietly', has('87|r of 87 left today') and not errors(), errors())
@@ -318,12 +350,14 @@ check('Crates: the last line sits inside the window', y is not None and y + 16 <
 click('Gear')
 
 # --- the daily reset
-lua.execute('RP.C.looted = {}; RP.C.looted[10506] = 1')
+lua.execute('RP.C.looted = {}; RP.C.looted[10506] = 1; RP.C.marked.brd = true; RP.Fire("RP_CHANGED")')
+check('before the reset: one skipped', '1 skipped' in texts(), texts())
 mock.resetIn = 100
 lua.execute('RP.CheckReset()')
 mock.resetIn = 86400
 mock.run(110)
-check('the daily reset wipes the note', ev('next(RP.C.looted)') is None and has('87|r of 87 left today'), texts())
+check('the daily reset wipes the note and the skips', ev('next(RP.C.looted)') is None and ev('next(RP.C.marked)') is None
+      and not has('skipped') and has('87|r of 87 left today'), texts())
 
 # --- Pix
 mock.merchant = lua.eval('{ { name = "Cutthroat\'s Signet", cost = 80 }, { name = "Recipe: Flask of the Titans", cost = 50 }, { name = "Damaged Undermine Supply Crate", cost = 5 } }')
@@ -337,7 +371,9 @@ mock['class'] = 'DRUID'
 belts = lua.eval('(function() local r, out = RP.Search("belt"), {} for i = 1, 3 do out[i] = r[i].name end return table.concat(out, "|") end)()')
 check('your class first in search', ev('RP.Search("")[1].mine') is True
       and sorted(belts.split('|')) == ["Caretaker's Cord", 'Elunite Cord', "Shifter's Belt"], belts)
+lua.execute('RP.C.tab = "today"')  # saved by a version that still had the Today tab
 mock.fire('PLAYER_LOGIN')
+check('a saved Today tab opens Gear', ev('RP.C.tab') == 'gear', ev('RP.C.tab'))
 check('saved data survives a second login', ev('RP.C.pick') == 'Weakness Analyzer' and ev('RP.DB.vendor["Cutthroat\'s Signet"].cost') == 80)
 G.RealPlus_Toggle()
 check('toggle closes it', not f.IsShown(f))

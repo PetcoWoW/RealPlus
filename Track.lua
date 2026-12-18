@@ -104,8 +104,8 @@ local function Note(boss, amount)
     RP.Fire("RP_CHANGED")
 end
 
--- Has this boss paid today? Yes if Real+ saw it, if you marked its dungeon done by hand (the Today tab), or if
--- Nova Instance Tracker's own note says so (Extra/Logic1.lua).
+-- Is this boss out of today's plans? Yes if Real+ saw it pay, if you skipped its dungeon (a click on its row), or if
+-- Nova Instance Tracker's own note says it paid (Extra/Logic1.lua).
 function RP.Paid(boss)
     local c = RP.C
     if not c then return false end
@@ -114,18 +114,33 @@ function RP.Paid(boss)
     return RP.NovaPaid ~= nil and RP.NovaPaid(boss) or false
 end
 
--- The Today tab's click: a dungeon with anything left becomes done for today; a done one becomes not done again
--- (Real+'s own notes for it are dropped too; what Nova Instance Tracker noted stays, that is its to say).
-function RP.ToggleDone(d)
+-- (Update 7) Skipping: a click on a dungeon's row takes it out of today's plans, whatever the reason (already ran
+-- it, don't feel like it), and the plan fills up from what is left. Kept in c.marked, where the Today tab kept its
+-- "already ran this" marks, so those carry over. Wiped at the daily reset with the rest of the note.
+function RP.Skip(d)
+    local c = RP.C
+    if not (c and d) then return end
+    c.marked[d.key] = true
+    RP.Fire("RP_CHANGED")
+end
+
+-- every skipped dungeon comes back
+function RP.Unskip()
     local c = RP.C
     if not c then return end
-    if RP.Left(d) > 0 then
-        c.marked[d.key] = true
-    else
-        c.marked[d.key] = nil
-        for _, boss in ipairs(d.bosses) do c.looted[boss.id] = nil end
-    end
+    wipe(c.marked)
     RP.Fire("RP_CHANGED")
+end
+
+-- the skipped dungeons' names, in the order of Data.lua
+function RP.Skipped()
+    local out = {}
+    local c = RP.C
+    if not c then return out end
+    for _, d in ipairs(RP.DUNGEONS) do
+        if c.marked[d.key] then out[#out + 1] = d.name end
+    end
+    return out
 end
 
 -- Reals a dungeon can still pay today. quick: without its slow bosses (the Crates tab plans that way).
