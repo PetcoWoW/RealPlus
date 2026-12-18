@@ -173,14 +173,17 @@ function RP.ProbeLines(max)
     local out = {}
     local probe = RP.DB and RP.DB.probe
     if type(probe) ~= "table" or not next(probe) then
+        if RP.DB and type(RP.DB.flags) == "table" and next(RP.DB.flags) then return out end
         return { "Recorder: nothing yet (loot a Real from a boss with Real+ on, then run this again)" }
     end
     local ids = {}
     for id in pairs(probe) do ids[#ids + 1] = id end
     table.sort(ids)
+    local learned = RP.DB and type(RP.DB.flags) == "table" and RP.DB.flags or {}
     for _, id in ipairs(ids) do
         if #out >= (max or 12) then break end
         local p = probe[id]
+        if learned[id] then p = { name = p.name, flags = {} , skip = true } end
         local parts = {}
         for _, flag in ipairs(type(p.flags) == "table" and p.flags or {}) do
             local on = false
@@ -190,8 +193,10 @@ function RP.ProbeLines(max)
             end
             parts[#parts + 1] = tostring(flag) .. (on and "+" or "-")
         end
-        out[#out + 1] = "Recorder: " .. tostring(p.name) .. " (" .. id .. "): "
-            .. (#parts > 0 and table.concat(parts, " ") or "no flag changed")
+        if not p.skip then -- (a boss whose flag is learned is in the list above already)
+            out[#out + 1] = "Recorder: " .. tostring(p.name) .. " (" .. id .. "): "
+                .. (#parts > 0 and table.concat(parts, " ") or "no flag changed")
+        end
     end
     return out
 end
@@ -209,8 +214,18 @@ end
 --   * A trusted flag that is on = that boss has paid today, on any character, whether or not Real+ was running.
 -- /realplus debug lists what is learned ("*" trusted, "?" waiting for a reset, "x" not daily) and every flag that
 -- is on in the Reals' block right now.
+--
+-- (Update 11) Jay's second recording (Dec 18, all of Scholomance): one flag per boss, one after the other, in the
+-- order the bosses stand in Data.lua: Kirtonos 83971 and Jandice 83972 (on, looted before the recorder existed),
+-- Rattlegore 83973, Marduk 83974, Vectus 83975, Ras 83976, Malicia 83977, Krastinov 83978, Polkelt 83979, the
+-- Ravenian 83980, Alexei 83981, Illucia 83982, Gandling 83983. Stratholme follows from 83984. Flags were also on
+-- for bosses he had killed before Real+ was installed, which is exactly what this is for.
+-- So only flags inside the block count (anything else turning on at that moment is some other quest), and still
+-- exactly one of them: two bosses looted in the same couple of seconds turn on two, and guessing which is whose
+-- would teach a wrong flag for good. Such a pair is simply learned another day. (Whether a boss paying two or three
+-- Reals carries more than one flag is not known yet; if so it shows under "Recorder:" in /realplus debug.)
 ---------------------------------------------------------------------------
-local BLOCK_FROM, BLOCK_TO = 83900, 84200
+local BLOCK_FROM, BLOCK_TO = 83900, 84400
 
 local function FlagOn(flag)
     if not (C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted) then return false end
@@ -225,9 +240,14 @@ local function Learned()
 end
 
 -- called by the recorder with every flag that turned on with this boss's Real
-function RP.LearnFlag(boss, new)
+function RP.LearnFlag(boss, all)
     local flags = Learned()
-    if not flags or #new ~= 1 then return end
+    if not flags then return end
+    local new = {}
+    for _, flag in ipairs(all) do
+        if type(flag) == "number" and flag >= BLOCK_FROM and flag <= BLOCK_TO then new[#new + 1] = flag end
+    end
+    if #new ~= 1 then return end
     local flag, e = new[1], flags[boss.id]
     if e and e.daily == true then return end                     -- a trusted one stands
     if e and e.flag == flag and e.daily == nil then return end   -- already waiting for its reset
@@ -241,6 +261,9 @@ end
 local function Judge()
     local c, flags = RP.C, Learned()
     if not (c and flags) then return end
+    -- (a quest log that has not loaded yet would read every flag as off: wait until it holds something)
+    local loaded = Flags()
+    if not loaded or not next(loaded) then return end
     RP.CheckReset()
     local now = RP.Time()
     for id, e in pairs(flags) do
@@ -313,9 +336,15 @@ function RP.FlagLines()
             line = {}
         end
     end
-    local on = {}
-    for flag = BLOCK_FROM, BLOCK_TO do
-        if FlagOn(flag) then on[#on + 1] = flag end
+    -- the flags that are on, runs written short: "83971-83983"
+    local on, from, to = {}, nil, nil
+    for flag = BLOCK_FROM, BLOCK_TO + 1 do
+        if flag <= BLOCK_TO and FlagOn(flag) then
+            from, to = from or flag, flag
+        elseif from then
+            on[#on + 1] = from == to and tostring(from) or (from .. "-" .. to)
+            from, to = nil, nil
+        end
     end
     out[#out + 1] = "Flags on now, " .. BLOCK_FROM .. " to " .. BLOCK_TO .. ": " .. (#on > 0 and table.concat(on, " ") or "none")
     local looted = {}

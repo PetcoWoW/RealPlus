@@ -440,7 +440,7 @@ check('recorder: a Real with no flag change says so', ev('RP.ProbeLines(12)[1]')
 mock.loot = lua.eval('{}')
 # --- (Update 9) learning the "paid today" flags and reading the day from them
 flagof = lambda boss: (ev('RP.DB.flags[%d] and RP.DB.flags[%d].flag' % (boss, boss)), ev('RP.DB.flags[%d] and RP.DB.flags[%d].daily' % (boss, boss)))
-check('the single flag that turned on with Marduk\'s Real was learned, and waits for a reset', flagof(10433) == (91234, None), flagof(10433))
+check('a flag outside the Reals\' block teaches nothing', ev('RP.DB.flags[10433]') is None)
 check('a Real with no flag change teaches nothing', ev('RP.DB.flags[10432]') is None)
 lua.execute('mock.flags = { [100] = true, [200] = true, [83934] = true }')
 mock.resetIn = 500
@@ -459,18 +459,24 @@ def loot(npc, *flags):
 mock.fire('PLAYER_ENTERING_WORLD')
 mock.run(6)
 loot(11622, 83973)           # Rattlegore: one flag
-loot(10503, 83961, 55555)    # Jandice: two flags at once, so neither is taken
+loot(10503, 83961, 55555)    # Jandice: one flag in the block, and some other quest finishing at the same moment
 loot(10505, 83990)           # Malicia: a flag that will turn out not to be daily
-check('learned: Rattlegore 83973; two flags at once teach nothing', flagof(11622) == (83973, None) and ev('RP.DB.flags[10503]') is None
-      and flagof(10505) == (83990, None), (flagof(11622), flagof(10505)))
+check('learned: Rattlegore 83973; for Jandice only the flag inside the block', flagof(11622) == (83973, None) and flagof(10503) == (83961, None)
+      and flagof(10505) == (83990, None), (flagof(11622), flagof(10503), flagof(10505)))
 check('an untrusted flag marks nothing by itself', ev('RP.FlagPaid(RP.BY_NPC[11622])') is False)
 lines = [l for l in lua.eval('RP.FlagLines()').values()]
 check('debug lists what is learned, the flags on in the block, and the bosses looted',
-      lines[0] == 'Flags learned: 3 (0 trusted)' and lines[1] == '  10433=91234? 10505=83990? 11622=83973?'
-      and lines[2] == 'Flags on now, 83900 to 84200: 83934 83961 83973 83990'
+      lines[0] == 'Flags learned: 3 (0 trusted)' and lines[1] == '  10503=83961? 10505=83990? 11622=83973?'
+      and lines[2] == 'Flags on now, 83900 to 84400: 83934 83961 83973 83990'
       and lines[3] == 'Looted today (boss ids): 10432 10433 10503 10505 11622', lines)
 # the reset passes: the game clears the daily flags; 83990 stays on; Marduk's was learned for a reset already gone
 lua.execute('mock.flags[83973] = nil; mock.flags[83961] = nil; mock.flags[91234] = nil')
+saved = lua.eval('mock.flags')
+lua.execute('mock.keep = mock.flags; mock.flags = {}')
+mock.fire('PLAYER_ENTERING_WORLD')
+mock.run(6)
+check('a quest log that has not loaded yet is not taken for flags being off', flagof(11622) == (83973, None), flagof(11622))
+lua.execute('mock.flags = mock.keep')
 mock.resetIn = 400  # (the fake game's countdown stands still, so the reset is walked through by hand)
 lua.execute('RP.CheckReset()')
 mock.resetIn = 86400
@@ -478,7 +484,7 @@ mock.run(600)
 mock.fire('PLAYER_ENTERING_WORLD')
 mock.run(6)
 check('after the reset: off again means daily and trusted; still on means not daily',
-      flagof(11622) == (83973, True) and flagof(10505) == (83990, False) and ev('next(RP.C.looted)') is None, (flagof(11622), flagof(10505)))
+      flagof(11622) == (83973, True) and flagof(10503) == (83961, True) and flagof(10505) == (83990, False) and ev('next(RP.C.looted)') is None, (flagof(11622), flagof(10505)))
 check('nothing is on, so nothing is marked', left('scholo') == 13 and has('87|r of 87 left today'), texts())
 lua.execute('mock.flags[83973] = true; mock.flags[83990] = true')  # looted with Real+ off, or before it was installed
 mock.run(5)
@@ -488,7 +494,17 @@ check('a trusted flag that is on marks its boss done, with no note from Real+', 
 lua.execute('RP.Tick(RP.BY_NPC[11622])')
 check('a boss the game flags as paid cannot be unticked by hand', left('scholo') == 12 and ev('next(RP.C.ticked)') is None)
 lines = [l for l in lua.eval('RP.FlagLines()').values()]
-check('debug marks trusted and not-daily flags', lines[0] == 'Flags learned: 3 (1 trusted)' and lines[1] == '  10433=91234? 10505=83990x 11622=83973*', lines)
+check('debug marks trusted and not-daily flags', lines[0] == 'Flags learned: 3 (2 trusted)' and lines[1] == '  10503=83961* 10505=83990x 11622=83973*', lines)
+lua.execute('for flag = 83971, 83983 do mock.flags[flag] = true end')
+check('debug writes a run of flags short', lua.eval('RP.FlagLines()')[3] == 'Flags on now, 83900 to 84400: 83934 83971-83983 83990', lua.eval('RP.FlagLines()')[3])
+lua.execute('for flag = 83971, 83983 do mock.flags[flag] = nil end mock.flags[83973] = true')
+mock.fire('PLAYER_ENTERING_WORLD')  # a loading screen: the recorder takes stock of the flags again
+mock.run(6)
+loot(9568, 83950, 83951, 83952)          # Wyrmthalak, with three flags of the block turning on at once
+probe = [l for l in lua.eval('RP.ProbeLines(12)').values()]
+check('several flags of the block at once teach nothing, and debug shows them', ev('RP.DB.flags[9568]') is None
+      and 'Recorder: Overlord Wyrmthalak (9568): 83950+ 83951+ 83952+' in probe, probe)
+lua.execute('for flag = 83950, 83952 do mock.flags[flag] = nil end RP.C.looted[9568] = nil')
 # another character: a flag learned there is not judged here, a trusted one is used here
 lua.execute('RP.DB.flags[10506] = { flag = 83960, on = mock.now - 90000, reset = mock.now - 3000, char = "Other-Forever" }')
 mock.fire('PLAYER_ENTERING_WORLD')
