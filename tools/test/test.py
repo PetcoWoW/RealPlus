@@ -188,10 +188,25 @@ check('Crates: no tally, no search box', not has('left today') and not has("Cutt
 check('click Gear', click('Gear') and has('42 / 75'))
 
 # --- bigger items, other days
+# (Update 4) the same day first: every run it takes, fast dungeons first, a slow one only when they don't reach
 lua.execute('RP.C.pick = "Assassin\'s Waistguard"; RP.Fire("RP_CHANGED")')
-check('Belt (58 to go): over two days', has('58 to go') and has('today and tomorrow. Belt on day 2.'), texts())
+plan = lua.eval('RP.GearPlan(100)')
+check('Belt (58 to go): today, 7 fast runs and one slow', has('58 to go') and plan['from'] == 'today' and len(plan.rows) == 8
+      and [bool(plan.rows[i].slow) for i in range(1, 9)] == [False] * 7 + [True] and plan.rows[8].name == 'Blackrock Depths',
+      [(plan.rows[i].name, plan.rows[i].reals) for i in range(1, len(plan.rows) + 1)])
+check('Belt: the window says it, with the easy pace beside it', has('Done today in 8 runs. Or 4 a day: day 2.'), texts())
+check('Belt: the eight runs sit in two columns of four', lua.eval('RealPlusFrame and true') and has('Blackrock Depths') and has('Dire Maul West'))
 lua.execute('RP.C.pick = "Weakness Analyzer"; RP.Fire("RP_CHANGED")')
-check('Trinket (83 to go): five runs, two days', has('83 to go') and has('Trinket on day 2.') and ev('#RP.GearPlan(125).rows') == 5, texts())
+check('Trinket (83 to go): today takes every dungeon there is', has('83 to go') and ev('#RP.GearPlan(125).rows') == 12
+      and has('Done today in 12 runs. Or 5 a day: day 2.'), texts())
+mock.reals = 0
+mock.fire('CURRENCY_DISPLAY_UPDATE', 3469)
+check('Trinket from nothing: today cannot cover it, three days of five runs', ev('RP.GearPlan(125).from') == 'short'
+      and ev('#RP.GearPlan(125).rows') == 5 and has("Today can't cover it. Run these 3 days in a row."), texts())
+mock.reals = 42
+mock.fire('CURRENCY_DISPLAY_UPDATE', 3469)
+lua.execute('RP.C.pick = "Cutthroat\'s Signet"; RP.Fire("RP_CHANGED")')
+check('Ring (33 to go): a short same-day plan stays one column, no second option', has('Done today in 4 runs.') and ev('RP.GearPlan(75).alt') is None, texts())
 mock.reals = 130
 mock.fire('CURRENCY_DISPLAY_UPDATE', 3469)
 check('enough Reals: buy it now', has('You can buy it now.') and has('enough'), texts())
@@ -199,16 +214,51 @@ mock.reals = 42
 mock.fire('CURRENCY_DISPLAY_UPDATE', 3469)
 lua.execute('''for _, d in ipairs(RP.DUNGEONS) do if d.fast then for _, b in ipairs(d.bosses) do RP.C.looted[b.id] = b.reals end end end
 RP.C.pick = "Cutthroat's Signet"; RP.Fire("RP_CHANGED")''')
-check('nothing fast left today: plan from tomorrow', has('Nothing left today. Done tomorrow in 4 runs.'), texts())
+check('nothing fast left today: the slow ones can still do it, or tomorrow', has('Done today in 5 runs. Or tomorrow: 4 runs.'), texts())
+lua.execute('for _, d in ipairs(RP.DUNGEONS) do RP.C.marked[d.key] = true end RP.Fire("RP_CHANGED")')
+check('nothing left at all today: plan from tomorrow', has('Nothing left today. Done tomorrow in 4 runs.') and has('0|r of 87 left today'), texts())
+lua.execute('RP.C.marked = {}')
 check('Crates with nothing left', ev('RP.CratePlan().gain') == 0 and ev('#RP.CratePlan().rows') == 0)
 
 # --- everything fits inside the window (the panel is 290 - 78 - 10 = 202 tall)
-lua.execute('RP.C.looted = {}; RP.C.pick = "Weakness Analyzer"; RP.Fire("RP_CHANGED")')
+lua.execute('RP.C.looted = {}; RP.C.marked = {}; RP.C.pick = "Weakness Analyzer"; RP.Fire("RP_CHANGED")')
 lowest = lua.eval('''function(text) for _, o in ipairs(mock.objects) do
     if o.__kind == "FontString" and mock.visible(o) and o.__text:find(text, 1, true) then
         local p = o.__points[#o.__points] return -(p[#p]) end end end''')
-y = lowest('Trinket on day')
-check('Gear: the last line sits inside the window', y is not None and y + 14 <= 202, y)
+y = lowest('Done today in 11 runs')
+check('Gear: eleven runs in two columns and the last line still sit inside the window', y is not None and y + 14 <= 202, y)
+
+# --- (Update 4) Today: mark a dungeon done by hand, hover for its bosses
+check('click Today', click('Today') and has('Click a dungeon you already ran today.') and has('87|r of 87 left today'), texts())
+cell = lua.eval('''function(name) for _, o in ipairs(mock.objects) do
+    if o.__kind == "Button" and o.d and o.d.name == name and mock.visible(o) then return o end end end''')
+c = cell('Scholomance')
+check('Today lists every dungeon with what it pays', c is not None and c.reals.__text == '+13' and cell('Blackrock Depths').reals.__text == '+11')
+c.Click(c)
+check('a click marks it done for today', c.reals.__text == 'done' and has('74|r of 87 left today') and ev('RP.C.marked.scholo') is True, texts())
+enter = c.GetScript(c, 'OnEnter'); enter(c)
+check('hovering lists its bosses without error', not errors(), errors())
+click('Crates')
+check('Crates leaves a done dungeon out', ev('#RP.CratePlan().rows') == 6 and ev('RP.CratePlan().gain') == 41 and not has('Scholomance'), texts())
+click('Today')
+c.Click(c)
+check('a second click undoes it', c.reals.__text == '+13' and has('87|r of 87 left today') and ev('RP.C.marked.scholo') is None, texts())
+
+# --- (Update 4) Nova Instance Tracker's own note counts too
+check('without Nova: nothing borrowed', ev('RP.NovaStatus()').startswith('Nova Instance Tracker: not found'))
+lua.execute('''NIT = { data = { myChars = { Petco = { bossKills = {
+    [10506] = { looted = { [226404] = true }, resetTime = mock.now + 5000 },   -- Kirtonos, by NPC id
+    [2804]  = { looted = { [3469] = true }, resetTime = mock.now + 5000 },     -- Jandice, by encounter id
+    [11622] = { looted = { [226404] = true }, resetTime = mock.now - 10 },     -- Rattlegore: yesterday's, expired
+    [10503] = { resetTime = mock.now + 5000 },                                 -- killed, not looted
+} } } } }; RP.Fire("RP_CHANGED")''')
+check('Nova: two bosses looted today are counted, an expired one and an unlooted one are not',
+      cell('Scholomance').reals.__text == '+11' and has('85|r of 87 left today')
+      and ev('RP.NovaStatus()') == 'Nova Instance Tracker: found, it has 2 bosses as looted today', (texts(), ev('RP.NovaStatus()')))
+lua.execute('NIT = { data = "broken" }; RP.Fire("RP_CHANGED")')
+check('Nova: data in an unknown shape is ignored quietly', has('87|r of 87 left today') and not errors(), errors())
+lua.execute('NIT = nil; RP.Fire("RP_CHANGED")')
+check('click Gear again', click('Gear') and has('Done today in 11 runs'))
 click('Crates')
 y = lowest('crates today')
 check('Crates: the last line sits inside the window', y is not None and y + 16 <= 202, y)
@@ -258,10 +308,10 @@ ms = (time.time() - t0) * 1000 / 300
 check('a redraw takes under 1 ms (%.3f ms)' % ms, ms < 1.0)
 
 # --- lint: no global written by accident, none read that the game doesn't have
-allowed_unknown = {'issecretvalue', 'GetAddOnMetadata', 'GetItemCount', 'C_MerchantFrame', 'RealPlusDB'}
+allowed_unknown = {'issecretvalue', 'GetAddOnMetadata', 'GetItemCount', 'C_MerchantFrame', 'RealPlusDB', 'NIT'}
 unknown = sorted(k for k in mock.unknown.keys() if k not in allowed_unknown)
 check('reads no global the game lacks', not unknown, unknown)
-ours = {'RealPlusDB', 'RealPlus_Toggle', 'SLASH_REALPLUS1', 'RealPlusFrame', 'RealPlusMinimapButton'}
+ours = {'RealPlusDB', 'RealPlus_Toggle', 'SLASH_REALPLUS1', 'RealPlusFrame', 'RealPlusMinimapButton', 'NIT'}
 leaked = lua.eval('''(function() local out = {} for k in pairs(_G) do if not mock.base[k] then out[#out + 1] = k end end return table.concat(out, " ") end)()''')
 leaked = sorted(k for k in leaked.split() if k not in ours and k != 'RP')
 check('writes no global but its own', not leaked, leaked)

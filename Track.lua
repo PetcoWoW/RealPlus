@@ -73,6 +73,7 @@ function RP.CheckReset()
     local now = RP.Time()
     if c.resetAt and now >= c.resetAt then
         wipe(c.looted)
+        wipe(c.marked)
         c.resetAt = nil
         RP.Fire("RP_CHANGED")
     end
@@ -103,8 +104,28 @@ local function Note(boss, amount)
     RP.Fire("RP_CHANGED")
 end
 
+-- Has this boss paid today? Yes if Real+ saw it, if you marked its dungeon done by hand (the Today tab), or if
+-- Nova Instance Tracker's own note says so (Extra/Logic1.lua).
 function RP.Paid(boss)
-    return RP.C ~= nil and RP.C.looted[boss.id] ~= nil
+    local c = RP.C
+    if not c then return false end
+    if c.looted[boss.id] ~= nil then return true end
+    if c.marked[boss.dungeon.key] then return true end
+    return RP.NovaPaid ~= nil and RP.NovaPaid(boss) or false
+end
+
+-- The Today tab's click: a dungeon with anything left becomes done for today; a done one becomes not done again
+-- (Real+'s own notes for it are dropped too; what Nova Instance Tracker noted stays, that is its to say).
+function RP.ToggleDone(d)
+    local c = RP.C
+    if not c then return end
+    if RP.Left(d) > 0 then
+        c.marked[d.key] = true
+    else
+        c.marked[d.key] = nil
+        for _, boss in ipairs(d.bosses) do c.looted[boss.id] = nil end
+    end
+    RP.Fire("RP_CHANGED")
 end
 
 -- Reals a dungeon can still pay today

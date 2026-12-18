@@ -127,13 +127,13 @@ RP.DUNGEONS = {
     } },
 }
 
--- Every boss becomes { id, name, reals, dungeon }: id (its first NPC id) is what the daily note is kept under.
+-- Every boss becomes { id, name, reals, dungeon, npcs, encs }: id (its first NPC id) is what the daily note is kept under.
 RP.BY_NPC, RP.BY_ENC = {}, {}
 RP.TOTAL = 0
 for _, d in ipairs(RP.DUNGEONS) do
     d.total = 0
     for i, b in ipairs(d.bosses) do
-        local boss = { id = b[3][1], name = b[1], reals = b[2], dungeon = d }
+        local boss = { id = b[3][1], name = b[1], reals = b[2], dungeon = d, npcs = b[3], encs = b[4] }
         d.bosses[i] = boss
         d.total = d.total + boss.reals
         for _, npc in ipairs(b[3]) do RP.BY_NPC[npc] = boss end

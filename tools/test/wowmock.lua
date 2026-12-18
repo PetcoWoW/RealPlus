@@ -26,7 +26,7 @@ SetScript GetScript RegisterEvent UnregisterEvent Show Hide SetShown IsShown Cre
 SetColorTexture SetTexture SetTexCoord SetMask SetHighlightTexture SetFont SetTextColor SetJustifyH SetShadowColor
 SetShadowOffset SetWordWrap SetText GetText SetAutoFocus SetTextInsets SetMaxLetters ClearFocus SetFocus HasFocus
 SetStatusBarTexture SetStatusBarColor SetMinMaxValues SetValue GetValue SetThickness SetStartPoint SetEndPoint
-GetWidth GetHeight GetCenter GetEffectiveScale SetOwner AddLine Click
+GetWidth GetHeight GetCenter GetEffectiveScale SetOwner AddLine AddDoubleLine IsOwned Click
 ]]):gmatch("%S+") do METHODS[name] = true end
 
 local Obj = {}

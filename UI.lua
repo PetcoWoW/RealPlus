@@ -2,6 +2,7 @@
 --   title bar: Real+, the Reals you hold, close
 --   Gear:   search an item, Reals held against its price, the dungeons to run, one line saying when you have it
 --   Crates: the dungeons to run and the crates you end the day with
+--   Today:  (Update 4) every dungeon and what it still pays today; click one you already ran to mark it done
 -- It is built the first time it opens and only redraws while it is open.
 local ADDON, RP = ...
 
@@ -16,11 +17,13 @@ local GREEN = { 0.561, 0.831, 0.498 }
 local TEXT  = { 0.949, 0.933, 0.894 }
 local SOFT  = { 0.847, 0.824, 0.769 }
 local GRAY  = { 0.788, 0.765, 0.714 }
+local DIM   = { 0.600, 0.580, 0.540 }
 local BLUE  = { 0.498, 0.698, 1.000 }
 local DARK  = { 0.106, 0.114, 0.133 }
+local SLOW  = { 0.960, 0.660, 0.470 }
 local WHITE = { 1, 1, 1 }
 
-local f, gear, crates, search, list
+local f, gear, crates, today, search, list
 local Refresh
 local Guard = RP.Guard
 
@@ -54,22 +57,53 @@ local function Text(parent, size, color, justify)
     return fs
 end
 
+local function Color(fs, c)
+    fs:SetTextColor(c[1], c[2], c[3])
+end
+
 local function Hex(c)
     return string.format("|cff%02x%02x%02x", math.floor(c[1] * 255 + 0.5), math.floor(c[2] * 255 + 0.5), math.floor(c[3] * 255 + 0.5))
 end
 
--- a numbered line: "1  Scholomance            +11"
+-- Hovering a dungeon: its bosses, what each pays, which are done today
+local function ShowTip(owner)
+    local d = owner.d
+    if not d then return end
+    GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+    GameTooltip:AddLine(d.name, GOLD[1], GOLD[2], GOLD[3])
+    for _, boss in ipairs(d.bosses) do
+        if RP.Paid(boss) then
+            GameTooltip:AddDoubleLine(boss.name, "done", 0.6, 0.6, 0.6, 0.6, 0.6, 0.6)
+        else
+            GameTooltip:AddDoubleLine(boss.name, "+" .. boss.reals, 1, 1, 1, GREEN[1], GREEN[2], GREEN[3])
+        end
+    end
+    if not d.fast then GameTooltip:AddLine("Slow for what it pays.", SLOW[1], SLOW[2], SLOW[3]) end
+    GameTooltip:Show()
+end
+
+local function HideTip()
+    GameTooltip:Hide()
+end
+
+-- a numbered line: "1  Scholomance            +11". Hover it for the bosses; drag it and the window moves.
 local function Row(parent, height)
     local r = CreateFrame("Frame", nil, parent)
     r:SetHeight(height)
     r.n = Text(r, 13, GRAY)
     r.n:SetPoint("LEFT", 0, 0)
-    r.n:SetWidth(14)
+    r.n:SetWidth(16)
     r.name = Text(r, 13, TEXT)
     r.name:SetPoint("LEFT", 22, 0)
     r.reals = Text(r, 13, GREEN, "RIGHT")
     r.reals:SetPoint("RIGHT", 0, 0)
-    r.name:SetPoint("RIGHT", r.reals, "LEFT", -8, 0)
+    r.name:SetPoint("RIGHT", r.reals, "LEFT", -6, 0)
+    r:EnableMouse(true)
+    r:RegisterForDrag("LeftButton")
+    r:SetScript("OnDragStart", function() f:StartMoving() end)
+    r:SetScript("OnDragStop", function() f:GetScript("OnDragStop")(f) end)
+    r:SetScript("OnEnter", Guard(ShowTip))
+    r:SetScript("OnLeave", HideTip)
     return r
 end
 
@@ -161,7 +195,10 @@ end
 ---------------------------------------------------------------------------
 -- Gear
 ---------------------------------------------------------------------------
-local GEAR_ROWS, GEAR_ROW_H, GEAR_TOP = 5, 21, 64
+-- Up to five runs: one line each, as in the mock-up. More (a same-day plan can take every dungeon there is): two
+-- columns of slimmer lines, so it still fits the window without scrolling.
+local GEAR_ROWS, GEAR_TOP = 12, 64
+local ONE_H, TWO_H, COL_W, COL_GAP = 21, 19, 180, 12
 
 local function BuildGear()
     gear = CreateFrame("Frame", nil, f)
@@ -237,29 +274,68 @@ local function BuildGear()
     Fill(gear.bar, "BACKGROUND", 1, 1, 1, 0.16):SetAllPoints()
 
     gear.rows = {}
-    for i = 1, GEAR_ROWS do
-        local r = Row(gear, GEAR_ROW_H)
-        r:SetPoint("TOPLEFT", 0, -(GEAR_TOP + (i - 1) * GEAR_ROW_H))
-        r:SetPoint("TOPRIGHT", 0, -(GEAR_TOP + (i - 1) * GEAR_ROW_H))
-        gear.rows[i] = r
-    end
+    for i = 1, GEAR_ROWS do gear.rows[i] = Row(gear, ONE_H) end
     gear.verdict = Text(gear, 13, GOLD)
 
     BuildList()
 end
 
+local function Runs(n)
+    return n == 1 and "1 run" or (n .. " runs")
+end
+
 local function Verdict(plan, item)
     local what = item.slot ~= "" and item.slot or "It"
-    local runs = plan.runs == 1 and "1 run" or (plan.runs .. " runs")
     if plan.from == "now" then return "You can buy it now." end
     if plan.runs == 0 then return "" end
     if plan.from == "today" then
-        if plan.days == 1 then return "Done today in " .. runs .. "." end
-        if plan.days == 2 then return "Run these today and tomorrow. " .. what .. " on day 2." end
-        return "Run these " .. plan.days .. " days in a row. " .. what .. " on day " .. plan.days .. "."
+        local s = "Done today in " .. Runs(plan.runs) .. "."
+        local alt = plan.alt
+        if alt and alt.tomorrow then
+            if alt.days == 1 then s = s .. " Or tomorrow: " .. Runs(alt.runs) .. "."
+            else s = s .. " Or " .. alt.runs .. " a day from tomorrow: " .. alt.days .. " days." end
+        elseif alt then
+            s = s .. " Or " .. alt.runs .. " a day: day " .. alt.days .. "."
+        end
+        return s
     end
-    if plan.days == 1 then return "Nothing left today. Done tomorrow in " .. runs .. "." end
+    if plan.from == "short" then
+        if plan.days == 2 then return "Today can't cover it. Run these today and tomorrow." end
+        return "Today can't cover it. Run these " .. plan.days .. " days in a row."
+    end
+    if plan.days == 1 then return "Nothing left today. Done tomorrow in " .. Runs(plan.runs) .. "." end
     return "Nothing left today. " .. what .. " after " .. plan.days .. " days of these runs."
+end
+
+-- lay the first n rows out: one column, or two when there are more than five
+local function PlaceRows(n)
+    local two = n > 5
+    local perCol = two and math.ceil(n / 2) or n
+    local h = two and TWO_H or ONE_H
+    if gear.two ~= two then
+        gear.two = two
+        for i = 1, GEAR_ROWS do
+            local r = gear.rows[i]
+            r:SetHeight(h)
+            r.name:SetFont(FONT, two and 12 or 13, "")
+            r.n:SetFont(FONT, two and 12 or 13, "")
+            r.reals:SetFont(FONT, two and 12 or 13, "")
+        end
+    end
+    for i = 1, n do
+        local r = gear.rows[i]
+        local col = two and (i > perCol and 1 or 0) or 0
+        local line = two and (i - 1 - col * perCol) or (i - 1)
+        r:ClearAllPoints()
+        if two then
+            r:SetPoint("TOPLEFT", col * (COL_W + COL_GAP), -(GEAR_TOP + line * h))
+            r:SetWidth(COL_W)
+        else
+            r:SetPoint("TOPLEFT", 0, -(GEAR_TOP + line * h))
+            r:SetPoint("TOPRIGHT", 0, -(GEAR_TOP + line * h))
+        end
+    end
+    return perCol * h
 end
 
 local function RefreshGear()
@@ -270,21 +346,23 @@ local function RefreshGear()
         search.cost:SetText(item and item.cost or "")
         search.hint:SetShown(item == nil)
     end
-    local shown = 0
+    local shown, tall = 0, 0
     if item then
         local plan = RP.GearPlan(item.cost)
         gear.have:SetText(plan.have .. " / " .. item.cost)
         gear.togo:SetText(plan.need > 0 and (plan.need .. " to go") or "enough")
         gear.bar:SetMinMaxValues(0, item.cost)
         gear.bar:SetValue(math.min(plan.have, item.cost))
-        for i, row in ipairs(plan.rows) do
-            local r = gear.rows[i]
+        shown = math.min(GEAR_ROWS, #plan.rows)
+        tall = PlaceRows(shown)
+        for i = 1, shown do
+            local row, r = plan.rows[i], gear.rows[i]
+            r.d = row.d
             r.n:SetText(i)
             r.name:SetText(row.name)
+            Color(r.name, row.slow and SLOW or TEXT)
             r.reals:SetText("+" .. row.reals)
-            local c = row.later and GRAY or GREEN
-            r.reals:SetTextColor(c[1], c[2], c[3])
-            shown = i
+            Color(r.reals, row.later and GRAY or GREEN)
         end
         gear.verdict:SetText(Verdict(plan, item))
     else
@@ -296,7 +374,7 @@ local function RefreshGear()
     for i = 1, GEAR_ROWS do gear.rows[i]:SetShown(i <= shown) end
     gear.verdict:ClearAllPoints()
     if item then
-        gear.verdict:SetPoint("TOPLEFT", 0, -(GEAR_TOP + shown * GEAR_ROW_H + (shown > 0 and 6 or 0)))
+        gear.verdict:SetPoint("TOPLEFT", 0, -(GEAR_TOP + tall + (shown > 0 and 6 or 0)))
     else
         gear.verdict:SetPoint("TOPLEFT", 0, -41)
     end
@@ -330,6 +408,7 @@ local function RefreshCrates()
     for i = 1, CRATE_ROWS do
         local r, row = crates.rows[i], plan.rows[i]
         if row then
+            r.d = row.d
             r.n:SetText(i)
             r.name:SetText(row.name)
             r.reals:SetText("+" .. row.reals)
@@ -347,6 +426,62 @@ local function RefreshCrates()
     crates.gain:ClearAllPoints()
     crates.gain:SetPoint("TOPRIGHT", 0, -(y + 9))
     crates.gain:SetText("+" .. plan.gain)
+end
+
+---------------------------------------------------------------------------
+-- Today: every dungeon, what it still pays, and a click to say "I already ran this one"
+---------------------------------------------------------------------------
+local TODAY_H = 23
+
+local function BuildToday()
+    today = CreateFrame("Frame", nil, f)
+    today:SetPoint("TOPLEFT", PAD, -78)
+    today:SetPoint("BOTTOMRIGHT", -PAD, 10)
+    today.cells = {}
+    local perCol = math.ceil(#RP.DUNGEONS / 2)
+    for i, d in ipairs(RP.DUNGEONS) do
+        local col = i > perCol and 1 or 0
+        local line = i - 1 - col * perCol
+        local b = CreateFrame("Button", nil, today)
+        b:SetSize(COL_W, TODAY_H - 1)
+        b:SetPoint("TOPLEFT", col * (COL_W + COL_GAP), -(line * TODAY_H))
+        b.d = d
+        Fill(b, "HIGHLIGHT", 1, 1, 1, 0.10):SetAllPoints()
+        b.box = CreateFrame("Frame", nil, b)
+        b.box:SetSize(12, 12)
+        b.box:SetPoint("LEFT", 2, 0)
+        Border(b.box, 1, 1, 1, 0.45)
+        b.tick = Fill(b.box, "ARTWORK", GREEN[1], GREEN[2], GREEN[3], 1)
+        b.tick:SetPoint("TOPLEFT", 3, -3)
+        b.tick:SetPoint("BOTTOMRIGHT", -3, 3)
+        b.reals = Text(b, 12, GREEN, "RIGHT")
+        b.reals:SetPoint("RIGHT", -2, 0)
+        b.name = Text(b, 12, TEXT)
+        b.name:SetPoint("LEFT", 20, 0)
+        b.name:SetPoint("RIGHT", b.reals, "LEFT", -4, 0)
+        b:SetScript("OnClick", Guard(function(self)
+            RP.ToggleDone(self.d)
+            if GameTooltip:IsOwned(self) then ShowTip(self) end
+        end))
+        b:SetScript("OnEnter", Guard(ShowTip))
+        b:SetScript("OnLeave", HideTip)
+        today.cells[i] = b
+    end
+    today.hint = Text(today, 12, GRAY)
+    today.hint:SetPoint("TOPLEFT", 0, -(perCol * TODAY_H + 8))
+    today.hint:SetText("Click a dungeon you already ran today.")
+end
+
+local function RefreshToday()
+    for _, b in ipairs(today.cells) do
+        local left = RP.Left(b.d)
+        local done = left == 0
+        b.tick:SetShown(done)
+        b.reals:SetText(done and "done" or ("+" .. left))
+        Color(b.reals, done and DIM or GREEN)
+        Color(b.name, done and DIM or TEXT)
+        b.name:SetText(b.d.name)
+    end
 end
 
 ---------------------------------------------------------------------------
@@ -460,14 +595,16 @@ local function Build()
     f.icon:SetPoint("RIGHT", f.count, "LEFT", -5, 0)
     f.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 
-    -- tabs, and what is left today beside them (Gear only)
+    -- tabs, and what is left today beside them (Gear and Today)
     f.tabGear = Tab("Gear", PAD, "gear")
     f.tabCrates = Tab("Crates", PAD + 72 + 6, "crates")
+    f.tabToday = Tab("Today", PAD + 2 * (72 + 6), "today")
     f.tally = Text(f, 12, SOFT, "RIGHT")
     f.tally:SetPoint("RIGHT", f, "TOPRIGHT", -PAD, -58)
 
     BuildGear()
     BuildCrates()
+    BuildToday()
 
     f:SetScript("OnShow", Guard(function() RP.CheckReset(); Refresh() end))
     f:SetScript("OnHide", Guard(function()
@@ -484,19 +621,19 @@ Refresh = function()
     if not (f and f:IsShown() and RP.C) then return end
     f.count:SetText(RP.Reals())
     f.icon:SetTexture(RP.RealIcon())
-    local onGear = RP.C.tab ~= "crates"
-    f.tabGear.Set(onGear)
-    f.tabCrates.Set(not onGear)
-    gear:SetShown(onGear)
-    crates:SetShown(not onGear)
-    f.tally:SetShown(onGear)
-    if onGear then
+    local tab = RP.C.tab
+    f.tabGear.Set(tab == "gear")
+    f.tabCrates.Set(tab == "crates")
+    f.tabToday.Set(tab == "today")
+    gear:SetShown(tab == "gear")
+    crates:SetShown(tab == "crates")
+    today:SetShown(tab == "today")
+    f.tally:SetShown(tab ~= "crates")
+    if tab ~= "crates" then
         local left, total = RP.Tally()
         f.tally:SetText(Hex(GREEN) .. left .. "|r of " .. total .. " left today")
-        RefreshGear()
-    else
-        RefreshCrates()
     end
+    if tab == "gear" then RefreshGear() elseif tab == "crates" then RefreshCrates() else RefreshToday() end
 end
 
 function UI.Toggle()

@@ -91,7 +91,8 @@ local function InitDB()
     local c = type(db.chars[key]) == "table" and db.chars[key] or {}
     db.chars[key] = c
     c.looted = type(c.looted) == "table" and c.looted or {}
-    c.tab = c.tab == "crates" and "crates" or "gear"
+    c.marked = type(c.marked) == "table" and c.marked or {}
+    c.tab = (c.tab == "crates" or c.tab == "today") and c.tab or "gear"
     RP.DB, RP.C = db, c
 end
 
@@ -124,6 +125,7 @@ local function Debug()
     print("|cffe2b34aReal+|r " .. tostring(RP.VERSION) .. " (build " .. tostring(RP.BUILD) .. ")")
     print("  Reals " .. tostring(RP.Reals and RP.Reals()) .. ", tab " .. tostring(c.tab) .. ", picked " .. tostring(c.pick)
         .. ", bosses noted today " .. paid)
+    if RP.NovaStatus then print("  " .. RP.NovaStatus()) end
     local errors = RP.DB and RP.DB.errors or {}
     if #errors == 0 then print("  no errors noted") end
     for i, e in ipairs(errors) do print("  error " .. i .. ": " .. tostring(e)) end
