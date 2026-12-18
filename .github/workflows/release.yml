@@ -1,0 +1,115 @@
+# Every push to main: check Real+ (tools/test/run.sh), then publish it as a GitHub release that WowUp picks up
+# (RealPlus-<version>.zip + release.json), and send the same zip to CurseForge once that is set up.
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      # the tests don't ship in the zip: changing only them needs no release
+      - "tools/test/**"
+      - ".github/workflows/release.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check it
+        run: bash tools/test/run.sh
+
+      - name: Package
+        run: |
+          # People see one plain number: the .toc's (1, 2, 3...). Behind it, a build stamp (X-Build) tells copies
+          # of the same number apart. Tags and zips carry the build, so each is unique.
+          BASE=$(grep -m1 '^## Version:' RealPlus.toc | sed 's/^## Version: *//; s/\r//')
+          BUILD=$(date -u +%Y%m%d%H%M)
+          VERSION="$BASE-$BUILD"
+          mkdir -p dist/RealPlus
+          git archive HEAD | tar -x -C dist/RealPlus
+          ( cd dist/RealPlus && rm -rf .github tools docs .gitignore README.md \
+            && sed -i "s/^## Version: .*/## Version: $BASE\n## X-Build: $BUILD/" RealPlus.toc \
+            && printf 'RP.VERSION = "%s"\nRP.BUILD = %s\n' "$BASE" "$BUILD" >> Version.lua )
+          ( cd dist && zip -qr "RealPlus-$VERSION.zip" RealPlus )
+          # for WowUp: which zip is the addon, for every game type it may call WoW Forever by
+          node -e '
+            const [file, version, iface] = process.argv.slice(1);
+            const flavors = ["mainline", "classic", "bcc", "wrath", "cata", "mists"];
+            const release = { name: "RealPlus", version, filename: file, nolib: false,
+              metadata: flavors.map(flavor => ({ flavor, interface: Number(iface) })) };
+            require("fs").writeFileSync("dist/release.json", JSON.stringify({ releases: [release] }));
+          ' "RealPlus-$VERSION.zip" "$BASE" "$(grep -m1 '^## Interface:' RealPlus.toc | sed 's/^## Interface: *//; s/\r//')"
+          cat dist/release.json; echo
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "SHOWN=$BASE" >> "$GITHUB_ENV"
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$VERSION" "dist/RealPlus-$VERSION.zip" dist/release.json \
+            --title "Real+ $SHOWN" \
+            --notes "$(git log -1 --pretty=%s)" \
+            --latest
+          # keep the newest 5
+          gh release list --limit 50 --json tagName,publishedAt \
+            --jq 'sort_by(.publishedAt) | reverse | .[5:] | .[].tagName' |
+          while read -r tag; do
+            [ "$tag" = "v$VERSION" ] && continue
+            gh release delete "$tag" --yes --cleanup-tag || true
+          done
+
+      # CurseForge. Each release goes there too once Jay has set it up: the repository secret CF_API_TOKEN (an author
+      # upload token: CurseForge > account > API tokens; the same one Wolf uses works) and the repository variable
+      # CF_PROJECT_ID (the number on the project's page). The game version: the variable CF_GAME_VERSIONS (ids,
+      # comma-separated), else the newest of CurseForge's WoW Forever versions. A failure here never stops the
+      # GitHub release (WowUp keeps working either way). New files show once CurseForge's review passes them.
+      - name: Upload to CurseForge
+        continue-on-error: true
+        env:
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CF_PROJECT_ID: ${{ vars.CF_PROJECT_ID }}
+          CF_GAME_VERSIONS: ${{ vars.CF_GAME_VERSIONS }}
+        run: |
+          if [ -z "$CF_API_TOKEN" ] || [ -z "$CF_PROJECT_ID" ]; then echo "::notice::CurseForge not set up yet (CF_API_TOKEN secret, CF_PROJECT_ID variable): skipped"; exit 0; fi
+          API=https://wow.curseforge.com/api
+          if [ -z "$CF_GAME_VERSIONS" ]; then
+            curl -sSf -H "X-Api-Token: $CF_API_TOKEN" "$API/game/version-types" > /tmp/cf-types.json
+            curl -sSf -H "X-Api-Token: $CF_API_TOKEN" "$API/game/versions" > /tmp/cf-versions.json
+            CF_GAME_VERSIONS=$(node -e '
+              const types = JSON.parse(require("fs").readFileSync("/tmp/cf-types.json", "utf8"));
+              const versions = JSON.parse(require("fs").readFileSync("/tmp/cf-versions.json", "utf8"));
+              const forever = types.filter(t => /forever/i.test(t.name || "") || /forever/i.test(t.slug || "")).map(t => t.id);
+              const pick = versions.filter(v => forever.includes(v.gameVersionTypeID)).sort((a, b) => b.id - a.id)[0];
+              if (pick) { console.error("picked", pick.id, pick.name); console.log(String(pick.id)); }
+            ')
+          fi
+          if [ -z "$CF_GAME_VERSIONS" ]; then echo "::warning::No WoW Forever game version found on CurseForge: set the variable CF_GAME_VERSIONS"; exit 1; fi
+          node -e '
+            const fs = require("fs");
+            const meta = {
+              changelog: process.argv[3],
+              changelogType: "text",
+              displayName: "Real+ " + process.argv[1],
+              releaseType: "release",
+              gameVersions: process.argv[2].split(",").map(Number).filter(Boolean),
+            };
+            fs.writeFileSync("/tmp/cf-meta.json", JSON.stringify(meta));
+          ' "$SHOWN" "$CF_GAME_VERSIONS" "$(git log -1 --pretty=%B | grep -v "^Co-Authored-By\|^Claude-Session")"
+          code=$(curl -sS -o /tmp/cf-response.txt -w "%{http_code}" -H "X-Api-Token: $CF_API_TOKEN" \
+            -F "metadata=</tmp/cf-meta.json" -F "file=@dist/RealPlus-$VERSION.zip" \
+            "$API/projects/$CF_PROJECT_ID/upload-file")
+          cat /tmp/cf-response.txt; echo
+          if [ "$code" != "200" ]; then echo "::warning::CurseForge upload failed (HTTP $code)"; exit 1; fi
+          echo "::notice::Uploaded Real+ $SHOWN to CurseForge (it shows once their review passes it)"

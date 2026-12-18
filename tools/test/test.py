@@ -1,0 +1,209 @@
+#!/usr/bin/env python3
+"""Real+ outside the game: load every file the .toc lists into a fake WoW (wowmock.lua), open the window, search,
+loot bosses, pass the daily reset, visit Pix. Prints one line per check; exit 1 if any failed.
+    python3 tools/test/test.py [repo root]
+"""
+import os, sys, time
+import lupa.lua51 as L51
+
+root = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__), '..', '..'))
+lua = L51.LuaRuntime(unpack_returned_tuples=True)
+lua.execute(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'wowmock.lua')).read())
+G = lua.globals()
+mock = G.mock
+fails = []
+
+
+def check(name, ok, detail=''):
+    print(('ok    ' if ok else 'FAIL  ') + name + ('' if ok else '   ' + str(detail)))
+    if not ok:
+        fails.append(name)
+
+
+def errors():
+    return [mock.errors[i] for i in range(1, len(mock.errors) + 1)]
+
+
+def ev(code):
+    return lua.eval(code)
+
+
+# --- load, the way the game does: each file gets the addon's name and one shared table
+toc = [l.strip().replace('\\', '/') for l in open(os.path.join(root, 'RealPlus.toc'))
+       if l.strip() and not l.startswith('#')]
+load = lua.eval('''function(src, name, RP)
+    local f, e = loadstring(src, "@" .. name)
+    if not f then return e end
+    local ok, err = pcall(f, "RealPlus", RP)
+    if not ok then return err end
+end''')
+lua.execute('RPNS = {}; mock.base = {}; for k in pairs(_G) do mock.base[k] = true end')
+for path in toc:
+    e = load(open(os.path.join(root, path), encoding='utf-8').read(), path, G.RPNS)
+    check('loads: ' + path, e is None, e)
+lua.execute('RP = RPNS')
+
+mock.reals = 40
+mock.fire('ADDON_LOADED', 'RealPlus')
+mock.fire('PLAYER_LOGIN')
+mock.fire('PLAYER_ENTERING_WORLD')
+check('starts without errors', not errors(), errors())
+
+# --- the data
+check('a full day pays 87 Reals', ev('RP.TOTAL') == 87, ev('RP.TOTAL'))
+totals = {d.key: d.total for d in G.RP.DUNGEONS.values()}
+want = dict(scholo=13, stratlive=8, lbrs=10, ubrs=6, stratdead=7, dmeast=5, dmwest=5, blackmaw=7, shaper=6, st=6,
+            dmnorth=3, brd=11)
+check('every dungeon pays what the sources say', totals == want, totals)
+fast = [d.key for d in G.RP.DUNGEONS.values() if d.fast]
+check('seven fast dungeons', sorted(fast) == sorted(['scholo', 'stratlive', 'lbrs', 'ubrs', 'stratdead', 'dmeast', 'dmwest']), fast)
+ids = lua.eval('''(function() local n, seen = 0, {} for id, b in pairs(RP.BY_NPC) do n = n + 1 end return n end)()''')
+check('every boss has an NPC id (no id shared by two bosses)', ids == lua.eval(
+    '(function() local n = 0 for _, d in ipairs(RP.DUNGEONS) do for _, b in ipairs(d.bosses) do n = n + 1 end end return n end)()') + 3, ids)
+
+# --- the window
+G.SlashCmdList.REALPLUS('')
+f = G.RealPlusFrame
+check('/realplus opens the window', f is not None and f.IsShown(f))
+
+
+def texts():
+    t = mock.texts(f)
+    return [t[i] for i in range(1, len(t) + 1)]
+
+
+def has(s):
+    return any(s in t for t in texts())
+
+
+check('window is 400 x 290', (f.__w, f.__h) == (400, 290), (f.__w, f.__h))
+check('shows the Reals held', '40' in texts() and 'Reals' in texts(), texts())
+check('Gear: nothing picked yet', has('Search for what you want from Pix.') and has('Search item or slot'), texts())
+check('Gear: tally of the day', has('87|r of 87 left today'), texts())
+
+# find the search box and the list buttons
+box = lua.eval('''(function() for _, o in ipairs(mock.objects) do if o.__kind == "EditBox" then return o end end end)()''')
+box.SetFocus(box)
+box.SetText(box, 'ring')
+rings = [t for t in texts() if t in ("Blessed Band of Light", "Channeler's Ring", "Cutthroat's Signet", "Ring of Awareness")]
+check('search "ring" lists the four rings', len(rings) == 4, texts())
+box.SetText(box, 'zzzz')
+check('search with no match says so', has('No item by that name.'), texts())
+box.SetText(box, 'cutthr')
+click = lua.eval('''function(label) for _, o in ipairs(mock.objects) do
+    if o.__kind == "Button" and mock.visible(o) then
+        if (o.name and o.name.__text == label) or (o.label and o.label.__text == label) then o:Click() return true end
+    end end return false end''')
+check('click the result', click("Cutthroat's Signet"))
+check('Gear: item picked and saved', ev('RP.C.pick') == "Cutthroat's Signet" and has("Cutthroat's Signet"))
+check('Gear: 40 of 75, 35 to go', has('40 / 75') and has('35 to go'), texts())
+check('Gear: four runs today', has('Done today in 4 runs.'), texts())
+check('Gear: best dungeon first', texts().index('Scholomance') < texts().index('Stratholme (Living)'), texts())
+check('no errors so far', not errors(), errors())
+
+# --- looting
+mock.loot = lua.eval('{ { real = true, amount = 1, npc = 10506 }, { npc = 10506 } }')  # Kirtonos
+mock.fire('LOOT_READY')
+mock.fire('LOOT_SLOT_CLEARED', 1)
+mock.reals = 41
+mock.fire('CURRENCY_DISPLAY_UPDATE', 3469)
+check('a Real from Kirtonos marks him paid', ev('RP.C.looted[10506]') == 1)
+check('window follows: 41 held, 86 left', '41' in texts() and has('86|r of 87 left today'), texts())
+
+mock.loot = lua.eval('{ { npc = 10503 } }')  # Jandice, corpse without a Real: already paid today
+mock.fire('LOOT_READY')
+check('a corpse with no Real counts as paid', ev('RP.C.looted[10503]') == 0 and has('85|r of 87 left today'), texts())
+
+mock.loot = lua.eval('{}')
+mock.run(10)
+mock.fire('ENCOUNTER_END', 2811, 'Rattlegore', 1, 5, 1)
+mock.run(4)
+mock.reals = 42
+mock.fire('CURRENCY_DISPLAY_UPDATE', 3469)
+check('no loot owner: the Real goes to the boss that just died', ev('RP.C.looted[11622]') == 1)
+check('Scholomance has 10 left', lua.eval('(function() for _, d in ipairs(RP.DUNGEONS) do if d.key == "scholo" then return RP.Left(d) end end end)()') == 10)
+mock.loot = lua.eval('{ { npc = 99999 }, { real = true, npc = 99999 } }')  # someone not on the list
+mock.fire('LOOT_READY')
+mock.fire('LOOT_SLOT_CLEARED', 2)
+check('a Real from an unlisted mob breaks nothing', not errors(), errors())
+
+# --- crates
+check('click Crates', click('Crates'))
+plan = lua.eval('RP.CratePlan()')
+gain = 54 - 3
+check('Crates: every fast dungeon that pays, and the total', len(plan.rows) == 7 and plan.gain == gain and plan.crates == (42 + gain) // 5,
+      (len(plan.rows), plan.gain, plan.crates))
+check('Crates: the window says it', has('%d crates today' % ((42 + gain) // 5)) and has('+%d' % gain), texts())
+check('Crates: no tally, no search box', not has('left today') and not has("Cutthroat's Signet"), texts())
+check('click Gear', click('Gear') and has('42 / 75'))
+
+# --- bigger items, other days
+lua.execute('RP.C.pick = "Assassin\'s Waistguard"; RP.Fire("RP_CHANGED")')
+check('Belt (58 to go): over two days', has('58 to go') and has('today and tomorrow. Belt on day 2.'), texts())
+lua.execute('RP.C.pick = "Weakness Analyzer"; RP.Fire("RP_CHANGED")')
+check('Trinket (83 to go): five runs, two days', has('83 to go') and has('Trinket on day 2.') and ev('#RP.GearPlan(125).rows') == 5, texts())
+mock.reals = 130
+mock.fire('CURRENCY_DISPLAY_UPDATE', 3469)
+check('enough Reals: buy it now', has('You can buy it now.') and has('enough'), texts())
+mock.reals = 42
+mock.fire('CURRENCY_DISPLAY_UPDATE', 3469)
+lua.execute('''for _, d in ipairs(RP.DUNGEONS) do if d.fast then for _, b in ipairs(d.bosses) do RP.C.looted[b.id] = b.reals end end end
+RP.C.pick = "Cutthroat's Signet"; RP.Fire("RP_CHANGED")''')
+check('nothing fast left today: plan from tomorrow', has('Nothing left today. Done tomorrow in 4 runs.'), texts())
+check('Crates with nothing left', ev('RP.CratePlan().gain') == 0 and ev('#RP.CratePlan().rows') == 0)
+
+# --- everything fits inside the window (the panel is 290 - 78 - 10 = 202 tall)
+lua.execute('RP.C.looted = {}; RP.C.pick = "Weakness Analyzer"; RP.Fire("RP_CHANGED")')
+lowest = lua.eval('''function(text) for _, o in ipairs(mock.objects) do
+    if o.__kind == "FontString" and mock.visible(o) and o.__text:find(text, 1, true) then
+        local p = o.__points[#o.__points] return -(p[#p]) end end end''')
+y = lowest('Trinket on day')
+check('Gear: the last line sits inside the window', y is not None and y + 14 <= 202, y)
+click('Crates')
+y = lowest('crates today')
+check('Crates: the last line sits inside the window', y is not None and y + 16 <= 202, y)
+click('Gear')
+
+# --- the daily reset
+lua.execute('RP.C.looted = {}; RP.C.looted[10506] = 1')
+mock.resetIn = 100
+lua.execute('RP.CheckReset()')
+mock.resetIn = 86400
+mock.run(110)
+check('the daily reset wipes the note', ev('next(RP.C.looted)') is None and has('87|r of 87 left today'), texts())
+
+# --- Pix
+mock.merchant = lua.eval('{ { name = "Cutthroat\'s Signet", cost = 80 }, { name = "Recipe: Flask of the Titans", cost = 50 }, { name = "Damaged Undermine Supply Crate", cost = 5 } }')
+mock.fire('MERCHANT_SHOW')
+check('Pix: his price replaces the built-in one', ev('RP.FindItem("Cutthroat\'s Signet").cost') == 80)
+check('Pix: something new becomes searchable, the crate does not',
+      ev('#RP.Search("flask")') == 1 and ev('#RP.Search("crate")') == 0)
+
+# --- other classes, saved data, closing
+mock['class'] = 'DRUID'
+check('your class first in search', ev('RP.Search("")[1].mine') is True and ev('RP.Search("belt")[1].name') == "Caretaker's Cord",
+      ev('RP.Search("belt")[1].name'))
+mock.fire('PLAYER_LOGIN')
+check('saved data survives a second login', ev('RP.C.pick') == 'Weakness Analyzer' and ev('RP.DB.vendor["Cutthroat\'s Signet"].cost') == 80)
+G.RealPlus_Toggle()
+check('toggle closes it', not f.IsShown(f))
+G.RealPlus_Toggle()
+
+# --- speed: a redraw is a handful of sums
+t0 = time.time()
+lua.execute('for i = 1, 300 do RP.Fire("RP_CHANGED") end')
+ms = (time.time() - t0) * 1000 / 300
+check('a redraw takes under 1 ms (%.3f ms)' % ms, ms < 1.0)
+
+# --- lint: no global written by accident, none read that the game doesn't have
+allowed_unknown = {'issecretvalue', 'GetAddOnMetadata', 'GetItemCount', 'C_MerchantFrame', 'RealPlusDB'}
+unknown = sorted(k for k in mock.unknown.keys() if k not in allowed_unknown)
+check('reads no global the game lacks', not unknown, unknown)
+ours = {'RealPlusDB', 'RealPlus_Toggle', 'SLASH_REALPLUS1', 'RealPlusFrame', 'RealPlusMinimapButton'}
+leaked = lua.eval('''(function() local out = {} for k in pairs(_G) do if not mock.base[k] then out[#out + 1] = k end end return table.concat(out, " ") end)()''')
+leaked = sorted(k for k in leaked.split() if k not in ours and k != 'RP')
+check('writes no global but its own', not leaked, leaked)
+check('no errors at all', not errors(), errors())
+
+print('ALL GOOD' if not fails else 'SOMETHING FAILED: %d' % len(fails))
+sys.exit(1 if fails else 0)

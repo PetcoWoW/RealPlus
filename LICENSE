@@ -1,0 +1,9 @@
+Real+
+Copyright (c) 2026 PetcoWoW. All rights reserved.
+
+Real+ is free to download and use in World of Warcraft. Its code is public so anyone can read it, as Blizzard's
+add-on policy asks. It may not be copied, modified and redistributed, or republished without permission.
+
+The boss and vendor facts in Data.lua (which bosses pay Reals, how many, NPC and encounter ids, prices) were checked
+against Method's WoW Forever guide and GG Forge's daily-reals (MIT License, Copyright (c) 2026 GG Forge), whose
+list comes from Wowhead and whose encounter ids come from DBM-Dungeons.

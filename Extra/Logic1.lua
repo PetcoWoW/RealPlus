@@ -1,0 +1,3 @@
+-- Real+: a spare file, listed in the .toc from day one. The game only learns of new files at a full restart, so new
+-- code goes into one of these and an update then needs just a /reload.
+local ADDON, RP = ...
