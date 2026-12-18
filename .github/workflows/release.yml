@@ -91,9 +91,14 @@ jobs:
               const types = JSON.parse(require("fs").readFileSync("/tmp/cf-types.json", "utf8"));
               const versions = JSON.parse(require("fs").readFileSync("/tmp/cf-versions.json", "utf8"));
               const forever = types.filter(t => /forever/i.test(t.name || "") || /forever/i.test(t.slug || "")).map(t => t.id);
-              const pick = versions.filter(v => forever.includes(v.gameVersionTypeID)).sort((a, b) => b.id - a.id)[0];
-              if (pick) { console.error("picked", pick.id, pick.name); console.log(String(pick.id)); }
-            ')
+              // the version the .toc is written for (16001 is 1.60.1), so a PTR patch listed on CurseForge is not
+              // picked over the live game; only if that one is missing, the newest
+              const iface = Number(process.argv[1]);
+              const want = Math.floor(iface / 10000) + "." + Math.floor((iface % 10000) / 100) + "." + (iface % 100);
+              const all = versions.filter(v => forever.includes(v.gameVersionTypeID)).sort((a, b) => b.id - a.id);
+              const pick = all.find(v => v.name === want) || all[0];
+              if (pick) { console.error("picked", pick.id, pick.name, "(the .toc is for " + want + ")"); console.log(String(pick.id)); }
+            ' "$(grep -m1 '^## Interface:' RealPlus.toc | sed 's/^## Interface: *//; s/\r//')")
           fi
           if [ -z "$CF_GAME_VERSIONS" ]; then echo "::warning::No WoW Forever game version found on CurseForge: set the variable CF_GAME_VERSIONS"; exit 1; fi
           node -e '
