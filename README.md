@@ -3,9 +3,9 @@
 A small planner for Tarnished Undermine Reals in WoW Forever. Open it, say what you want, and it tells you which
 dungeons to run.
 
-- **Gear:** search an item Pix Xizzix sells (typos are fine). Real+ shows the Reals you hold against its price and
-  the dungeons to run, best first. If what is left today can cover the item, it plans the same day; when that takes
-  a lot of runs it also says what an easy pace would be.
+- **Gear:** search an item Pix Xizzix sells (typos are fine). Real+ shows the Reals you hold against its price, then
+  the dungeons to run today, the one paying most first, with their total and one plain line: "Ring today in 4 runs",
+  or how far short today leaves you.
 - **Crates:** the dungeons worth running today and how many crates you end the day with.
 - **Today:** every dungeon and what it still pays today. Click one you already ran to mark it done; click again to
   undo. Hover any dungeon for its bosses.
@@ -24,11 +24,11 @@ per character, and wipes it at the daily reset:
   was installed still count.
 - Anything it still missed, you mark by hand on the Today tab.
 
-## Which dungeons it plans around
+## Which dungeons it lists
 
-Scholomance, both Stratholme sides, Lower and Upper Blackrock Spire, Dire Maul East and West. Blackrock Depths,
-Shaper's Terrace, Sunken Temple, Dire Maul North and Blackmaw Hold take too long for what they pay, so Real+ only
-lists them when a same-day plan can't be reached without them. Reals you loot there always count.
+The Gear tab lists every dungeon by what it still pays. The Crates tab sticks to the quick ones: Scholomance, both
+Stratholme sides, Lower and Upper Blackrock Spire, Dire Maul East and West. The window is only as tall as what it
+shows; a list longer than fits scrolls with the mouse wheel.
 
 ## Install
 

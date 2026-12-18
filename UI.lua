@@ -1,8 +1,10 @@
 -- Real+: the window. Small (400 x 290), black and see-through, built to the signed-off mock-up:
 --   title bar: Real+, the Reals you hold, close
---   Gear:   search an item, Reals held against its price, the dungeons to run, one line saying when you have it
+--   Gear:   search an item, Reals held against its price, the dungeons to run today (most Reals first) and their total
 --   Crates: the dungeons to run and the crates you end the day with
 --   Today:  (Update 4) every dungeon and what it still pays today; click one you already ran to mark it done
+-- (Update 5) The window is as tall as what it shows (290 at most, as in the mock-up): no dead space under a short
+-- list, and a list longer than fits scrolls with the mouse wheel.
 -- It is built the first time it opens and only redraws while it is open.
 local ADDON, RP = ...
 
@@ -11,6 +13,7 @@ RP.UI = UI
 
 local FONT = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
 local W, H, PAD = 400, 290, 14
+local TOP, BOTTOM = 78, 12 -- above the tab's content (title bar and tabs), and under it
 
 local GOLD  = { 0.886, 0.702, 0.290 }
 local GREEN = { 0.561, 0.831, 0.498 }
@@ -20,7 +23,6 @@ local GRAY  = { 0.788, 0.765, 0.714 }
 local DIM   = { 0.600, 0.580, 0.540 }
 local BLUE  = { 0.498, 0.698, 1.000 }
 local DARK  = { 0.106, 0.114, 0.133 }
-local SLOW  = { 0.960, 0.660, 0.470 }
 local WHITE = { 1, 1, 1 }
 
 local f, gear, crates, today, search, list
@@ -78,7 +80,6 @@ local function ShowTip(owner)
             GameTooltip:AddDoubleLine(boss.name, "+" .. boss.reals, 1, 1, 1, GREEN[1], GREEN[2], GREEN[3])
         end
     end
-    if not d.fast then GameTooltip:AddLine("Slow for what it pays.", SLOW[1], SLOW[2], SLOW[3]) end
     GameTooltip:Show()
 end
 
@@ -195,15 +196,13 @@ end
 ---------------------------------------------------------------------------
 -- Gear
 ---------------------------------------------------------------------------
--- Up to five runs: one line each, as in the mock-up. More (a same-day plan can take every dungeon there is): two
--- columns of slimmer lines, so it still fits the window without scrolling.
-local GEAR_ROWS, GEAR_TOP = 12, 64
-local ONE_H, TWO_H, COL_W, COL_GAP = 21, 19, 180, 12
+-- Five runs fit; a longer list scrolls with the mouse wheel (a thin bar at the right shows where you are).
+local GEAR_ROWS, GEAR_ROW_H, GEAR_TOP = 5, 20, 64
 
 local function BuildGear()
     gear = CreateFrame("Frame", nil, f)
-    gear:SetPoint("TOPLEFT", PAD, -78)
-    gear:SetPoint("BOTTOMRIGHT", -PAD, 10)
+    gear:SetPoint("TOPLEFT", PAD, -TOP)
+    gear:SetPoint("BOTTOMRIGHT", -PAD, BOTTOM)
 
     search = CreateFrame("EditBox", nil, gear)
     search:SetPoint("TOPLEFT")
@@ -274,8 +273,33 @@ local function BuildGear()
     Fill(gear.bar, "BACKGROUND", 1, 1, 1, 0.16):SetAllPoints()
 
     gear.rows = {}
-    for i = 1, GEAR_ROWS do gear.rows[i] = Row(gear, ONE_H) end
-    gear.verdict = Text(gear, 13, GOLD)
+    for i = 1, GEAR_ROWS do
+        local r = Row(gear, GEAR_ROW_H)
+        r:SetPoint("TOPLEFT", 0, -(GEAR_TOP + (i - 1) * GEAR_ROW_H))
+        r:SetPoint("TOPRIGHT", 0, -(GEAR_TOP + (i - 1) * GEAR_ROW_H))
+        gear.rows[i] = r
+    end
+    gear.thumb = Fill(gear, "ARTWORK", 1, 1, 1, 0.35)
+    gear.thumb:SetWidth(2)
+    gear.line = Fill(gear, "ARTWORK", 1, 1, 1, 0.22)
+    gear.line:SetHeight(1)
+    -- the answer and the sum, as on the Crates tab: "Ring today in 4 runs          +42"
+    gear.verdict = Text(gear, 15, GOLD)
+    gear.gain = Text(gear, 13, GREEN, "RIGHT")
+    gear.empty = Text(gear, 13, GOLD)
+    gear.empty:SetPoint("TOPLEFT", 0, -41)
+    gear.empty:SetText("Search for what you want from Pix.")
+
+    gear.offset, gear.count = 0, 0
+    gear:EnableMouseWheel(true)
+    gear:SetScript("OnMouseWheel", Guard(function(self, delta)
+        local last = math.max(0, self.count - GEAR_ROWS)
+        local to = math.min(last, math.max(0, self.offset - delta))
+        if to ~= self.offset then
+            self.offset = to
+            Refresh()
+        end
+    end))
 
     BuildList()
 end
@@ -284,60 +308,15 @@ local function Runs(n)
     return n == 1 and "1 run" or (n .. " runs")
 end
 
+-- One plain line about today (Update 5: no second option, no other days)
 local function Verdict(plan, item)
-    local what = item.slot ~= "" and item.slot or "It"
-    if plan.from == "now" then return "You can buy it now." end
-    if plan.runs == 0 then return "" end
-    if plan.from == "today" then
-        local s = "Done today in " .. Runs(plan.runs) .. "."
-        local alt = plan.alt
-        if alt and alt.tomorrow then
-            if alt.days == 1 then s = s .. " Or tomorrow: " .. Runs(alt.runs) .. "."
-            else s = s .. " Or " .. alt.runs .. " a day from tomorrow: " .. alt.days .. " days." end
-        elseif alt then
-            s = s .. " Or " .. alt.runs .. " a day: day " .. alt.days .. "."
-        end
-        return s
-    end
-    if plan.from == "short" then
-        if plan.days == 2 then return "Today can't cover it. Run these today and tomorrow." end
-        return "Today can't cover it. Run these " .. plan.days .. " days in a row."
-    end
-    if plan.days == 1 then return "Nothing left today. Done tomorrow in " .. Runs(plan.runs) .. "." end
-    return "Nothing left today. " .. what .. " after " .. plan.days .. " days of these runs."
+    if plan.need == 0 then return "You can buy it now." end
+    if #plan.rows == 0 then return "Nothing left today." end
+    if plan.short > 0 then return plan.short .. " short after today" end
+    return (item.slot ~= "" and item.slot or "Yours") .. " today in " .. Runs(#plan.rows)
 end
 
--- lay the first n rows out: one column, or two when there are more than five
-local function PlaceRows(n)
-    local two = n > 5
-    local perCol = two and math.ceil(n / 2) or n
-    local h = two and TWO_H or ONE_H
-    if gear.two ~= two then
-        gear.two = two
-        for i = 1, GEAR_ROWS do
-            local r = gear.rows[i]
-            r:SetHeight(h)
-            r.name:SetFont(FONT, two and 12 or 13, "")
-            r.n:SetFont(FONT, two and 12 or 13, "")
-            r.reals:SetFont(FONT, two and 12 or 13, "")
-        end
-    end
-    for i = 1, n do
-        local r = gear.rows[i]
-        local col = two and (i > perCol and 1 or 0) or 0
-        local line = two and (i - 1 - col * perCol) or (i - 1)
-        r:ClearAllPoints()
-        if two then
-            r:SetPoint("TOPLEFT", col * (COL_W + COL_GAP), -(GEAR_TOP + line * h))
-            r:SetWidth(COL_W)
-        else
-            r:SetPoint("TOPLEFT", 0, -(GEAR_TOP + line * h))
-            r:SetPoint("TOPRIGHT", 0, -(GEAR_TOP + line * h))
-        end
-    end
-    return perCol * h
-end
-
+-- returns how tall the tab's content is
 local function RefreshGear()
     local item = RP.FindItem(RP.C.pick)
     if not search.typing then
@@ -346,38 +325,57 @@ local function RefreshGear()
         search.cost:SetText(item and item.cost or "")
         search.hint:SetShown(item == nil)
     end
-    local shown, tall = 0, 0
+    local shown, count, bottom = 0, 0, 41 + 14
     if item then
         local plan = RP.GearPlan(item.cost)
         gear.have:SetText(plan.have .. " / " .. item.cost)
         gear.togo:SetText(plan.need > 0 and (plan.need .. " to go") or "enough")
         gear.bar:SetMinMaxValues(0, item.cost)
         gear.bar:SetValue(math.min(plan.have, item.cost))
-        shown = math.min(GEAR_ROWS, #plan.rows)
-        tall = PlaceRows(shown)
+        count = #plan.rows
+        if gear.item ~= item.name then gear.item, gear.offset = item.name, 0 end
+        gear.count = count
+        gear.offset = math.min(gear.offset, math.max(0, count - GEAR_ROWS))
+        shown = math.min(GEAR_ROWS, count)
         for i = 1, shown do
-            local row, r = plan.rows[i], gear.rows[i]
+            local row, r = plan.rows[gear.offset + i], gear.rows[i]
             r.d = row.d
-            r.n:SetText(i)
+            r.n:SetText(gear.offset + i)
             r.name:SetText(row.name)
-            Color(r.name, row.slow and SLOW or TEXT)
             r.reals:SetText("+" .. row.reals)
-            Color(r.reals, row.later and GRAY or GREEN)
         end
+        -- where the answer goes: under the runs, or straight under the progress line when there are none
+        local y = count > 0 and (GEAR_TOP + shown * GEAR_ROW_H + 6) or (41 + 14)
+        gear.line:ClearAllPoints()
+        gear.line:SetPoint("TOPLEFT", 0, -y)
+        gear.line:SetPoint("TOPRIGHT", 0, -y)
+        gear.verdict:ClearAllPoints()
+        gear.verdict:SetPoint("TOPLEFT", 0, -(y + 8))
         gear.verdict:SetText(Verdict(plan, item))
-    else
-        gear.verdict:SetText("Search for what you want from Pix.")
+        gear.gain:ClearAllPoints()
+        gear.gain:SetPoint("TOPRIGHT", 0, -(y + 9))
+        gear.gain:SetText("+" .. plan.gain)
+        bottom = y + 8 + 16
     end
+    -- the scroll bar: only when there is more than fits
+    if count > GEAR_ROWS then
+        local track = GEAR_ROWS * GEAR_ROW_H
+        local len = math.max(12, track * GEAR_ROWS / count)
+        local at = (track - len) * gear.offset / (count - GEAR_ROWS)
+        gear.thumb:ClearAllPoints()
+        gear.thumb:SetPoint("TOPRIGHT", 7, -(GEAR_TOP + at))
+        gear.thumb:SetHeight(len)
+    end
+    gear.thumb:SetShown(count > GEAR_ROWS)
     gear.have:SetShown(item ~= nil)
     gear.togo:SetShown(item ~= nil)
     gear.bar:SetShown(item ~= nil)
+    gear.line:SetShown(count > 0)
+    gear.verdict:SetShown(item ~= nil)
+    gear.gain:SetShown(count > 0)
+    gear.empty:SetShown(item == nil)
     for i = 1, GEAR_ROWS do gear.rows[i]:SetShown(i <= shown) end
-    gear.verdict:ClearAllPoints()
-    if item then
-        gear.verdict:SetPoint("TOPLEFT", 0, -(GEAR_TOP + tall + (shown > 0 and 6 or 0)))
-    else
-        gear.verdict:SetPoint("TOPLEFT", 0, -41)
-    end
+    return bottom
 end
 
 ---------------------------------------------------------------------------
@@ -387,8 +385,8 @@ local CRATE_ROWS, CRATE_ROW_H = 7, 22
 
 local function BuildCrates()
     crates = CreateFrame("Frame", nil, f)
-    crates:SetPoint("TOPLEFT", PAD, -78)
-    crates:SetPoint("BOTTOMRIGHT", -PAD, 10)
+    crates:SetPoint("TOPLEFT", PAD, -TOP)
+    crates:SetPoint("BOTTOMRIGHT", -PAD, BOTTOM)
     crates.rows = {}
     for i = 1, CRATE_ROWS do
         local r = Row(crates, CRATE_ROW_H)
@@ -402,6 +400,7 @@ local function BuildCrates()
     crates.gain = Text(crates, 13, GREEN, "RIGHT")
 end
 
+-- returns how tall the tab's content is
 local function RefreshCrates()
     local plan = RP.CratePlan()
     local n = math.min(CRATE_ROWS, #plan.rows)
@@ -426,17 +425,18 @@ local function RefreshCrates()
     crates.gain:ClearAllPoints()
     crates.gain:SetPoint("TOPRIGHT", 0, -(y + 9))
     crates.gain:SetText("+" .. plan.gain)
+    return y + 8 + 16
 end
 
 ---------------------------------------------------------------------------
 -- Today: every dungeon, what it still pays, and a click to say "I already ran this one"
 ---------------------------------------------------------------------------
-local TODAY_H = 23
+local TODAY_H, COL_W, COL_GAP = 23, 180, 12
 
 local function BuildToday()
     today = CreateFrame("Frame", nil, f)
-    today:SetPoint("TOPLEFT", PAD, -78)
-    today:SetPoint("BOTTOMRIGHT", -PAD, 10)
+    today:SetPoint("TOPLEFT", PAD, -TOP)
+    today:SetPoint("BOTTOMRIGHT", -PAD, BOTTOM)
     today.cells = {}
     local perCol = math.ceil(#RP.DUNGEONS / 2)
     for i, d in ipairs(RP.DUNGEONS) do
@@ -482,6 +482,7 @@ local function RefreshToday()
         Color(b.name, done and DIM or TEXT)
         b.name:SetText(b.d.name)
     end
+    return math.ceil(#today.cells / 2) * TODAY_H + 8 + 13
 end
 
 ---------------------------------------------------------------------------
@@ -522,13 +523,14 @@ local function Tab(label, x, key)
     return b
 end
 
+-- Kept by its top left corner (Update 5), so a taller or shorter list moves the bottom edge, never the title bar
 local function Place()
     f:ClearAllPoints()
     local p = RP.C.pos
-    if type(p) == "table" and p[1] and p[2] and tonumber(p[3]) and tonumber(p[4]) then
-        f:SetPoint(p[1], UIParent, p[2], p[3], p[4])
+    if type(p) == "table" and tonumber(p.x) and tonumber(p.y) then
+        f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", p.x, p.y)
     else
-        f:SetPoint("CENTER", UIParent, "CENTER", 0, 60)
+        f:SetPoint("TOPLEFT", UIParent, "CENTER", -W / 2, 200)
     end
 end
 
@@ -543,8 +545,11 @@ local function Build()
     f:SetScript("OnDragStart", function(self) self:StartMoving() end)
     f:SetScript("OnDragStop", function(self)
         self:StopMovingOrSizing()
-        local point, _, rel, x, y = self:GetPoint()
-        RP.C.pos = { point, rel, x, y }
+        local x, y = self:GetLeft(), self:GetTop()
+        if x and y then
+            RP.C.pos = { x = x, y = y }
+            Place()
+        end
     end)
     f:SetScript("OnMouseDown", Guard(function()
         if search and search.typing then
@@ -633,7 +638,9 @@ Refresh = function()
         local left, total = RP.Tally()
         f.tally:SetText(Hex(GREEN) .. left .. "|r of " .. total .. " left today")
     end
-    if tab == "gear" then RefreshGear() elseif tab == "crates" then RefreshCrates() else RefreshToday() end
+    local tall
+    if tab == "gear" then tall = RefreshGear() elseif tab == "crates" then tall = RefreshCrates() else tall = RefreshToday() end
+    f:SetHeight(math.min(H, TOP + tall + BOTTOM))
 end
 
 function UI.Toggle()

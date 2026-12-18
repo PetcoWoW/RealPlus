@@ -94,7 +94,7 @@ def has(s):
     return any(s in t for t in texts())
 
 
-check('window is 400 x 290', (f.__w, f.__h) == (400, 290), (f.__w, f.__h))
+check('window is 400 wide and only as tall as what it shows', f.__w == 400 and f.__h < 200, (f.__w, f.__h))
 check('shows the Reals held', '40' in texts() and 'Reals' in texts(), texts())
 check('Gear: nothing picked yet', has('Search for what you want from Pix.') and has('Search item or slot'), texts())
 check('Gear: tally of the day', has('87|r of 87 left today'), texts())
@@ -115,8 +115,10 @@ click = lua.eval('''function(label) for _, o in ipairs(mock.objects) do
 check('click the result', click("Cutthroat's Signet"))
 check('Gear: item picked and saved', ev('RP.C.pick') == "Cutthroat's Signet" and has("Cutthroat's Signet"))
 check('Gear: 40 of 75, 35 to go', has('40 / 75') and has('35 to go'), texts())
-check('Gear: four runs today', has('Done today in 4 runs.'), texts())
-check('Gear: best dungeon first', texts().index('Scholomance') < texts().index('Stratholme (Living)'), texts())
+check('Gear: four runs today, and what they add up to', has('Ring today in 4 runs') and '+42' in texts(), texts())
+names = [ev('RP.GearPlan(75).rows[%d].name' % i) for i in range(1, 5)]
+check('Gear: the dungeon paying most comes first', names == ['Scholomance', 'Blackrock Depths', 'Lower Blackrock Spire', 'Stratholme (Living)'], names)
+check('Gear: the window grew to fit the plan, no taller', f.__h == 78 + (64 + 4 * 20 + 6 + 8 + 16) + 12, f.__h)
 check('no errors so far', not errors(), errors())
 
 # --- (Update 3) the pick lands even when the game takes the box's focus on the same click
@@ -136,7 +138,7 @@ box.SetFocus(box)
 box.SetText(box, 'cutthr')
 enter = box.GetScript(box, 'OnEnterPressed')
 enter(box)
-check('Enter picks the first result', ev('RP.C.pick') == "Cutthroat's Signet" and has('Done today in 4 runs.'), texts())
+check('Enter picks the first result', ev('RP.C.pick') == "Cutthroat's Signet" and has('Ring today in 4 runs'), texts())
 
 # --- (Update 3) forgiving search
 first = lambda q: lua.eval('function(q) local r = RP.Search(q) return r[1] and r[1].name end')(q)
@@ -188,45 +190,68 @@ check('Crates: no tally, no search box', not has('left today') and not has("Cutt
 check('click Gear', click('Gear') and has('42 / 75'))
 
 # --- bigger items, other days
-# (Update 4) the same day first: every run it takes, fast dungeons first, a slow one only when they don't reach
+# (Update 5) today only: biggest dungeon first, as many as it takes, and their total
 lua.execute('RP.C.pick = "Assassin\'s Waistguard"; RP.Fire("RP_CHANGED")')
 plan = lua.eval('RP.GearPlan(100)')
-check('Belt (58 to go): today, 7 fast runs and one slow', has('58 to go') and plan['from'] == 'today' and len(plan.rows) == 8
-      and [bool(plan.rows[i].slow) for i in range(1, 9)] == [False] * 7 + [True] and plan.rows[8].name == 'Blackrock Depths',
-      [(plan.rows[i].name, plan.rows[i].reals) for i in range(1, len(plan.rows) + 1)])
-check('Belt: the window says it, with the easy pace beside it', has('Done today in 8 runs. Or 4 a day: day 2.'), texts())
-check('Belt: the eight runs sit in two columns of four', lua.eval('RealPlusFrame and true') and has('Blackrock Depths') and has('Dire Maul West'))
+rows = [(plan.rows[i].name, plan.rows[i].reals) for i in range(1, len(plan.rows) + 1)]
+check('Belt (58 to go): seven runs, most Reals first', has('58 to go') and [r[1] for r in rows] == [11, 10, 10, 8, 7, 7, 6]
+      and rows[0][0] == 'Blackrock Depths' and plan.gain == 59 and plan.short == 0, rows)
+check('Belt: the window says it and adds it up', has('Belt today in 7 runs') and '+59' in texts(), texts())
+vis = lambda: lua.eval('''(function() local out = {} for _, o in ipairs(mock.objects) do
+    if o.__kind == "Frame" and o.n and o.name and mock.visible(o) then out[#out + 1] = o.n.__text .. " " .. o.name.__text end end
+    return table.concat(out, "|") end)()''').split('|')
+check('Belt: five of the seven show, with a scroll bar', len(vis()) == 5 and vis()[0] == '1 Blackrock Depths', vis())
+wheel = lua.eval('''function(delta) for _, o in ipairs(mock.objects) do
+    if o.__scripts.OnMouseWheel and mock.visible(o) then o.__scripts.OnMouseWheel(o, delta) return true end end end''')
+wheel(-1); wheel(-1); wheel(-1)
+check('Belt: the mouse wheel scrolls to the rest and stops at the end', len(vis()) == 5 and vis()[0].startswith('3 ') and vis()[4].startswith('7 '), vis())
+wheel(1); wheel(1); wheel(1)
+check('Belt: and back to the top', vis()[0] == '1 Blackrock Depths', vis())
+check('Belt: at full height the window is still within 290', f.__h <= 290 and f.__h == 78 + (64 + 5 * 20 + 6 + 8 + 16) + 12, f.__h)
 lua.execute('RP.C.pick = "Weakness Analyzer"; RP.Fire("RP_CHANGED")')
 check('Trinket (83 to go): today takes every dungeon there is', has('83 to go') and ev('#RP.GearPlan(125).rows') == 12
-      and has('Done today in 12 runs. Or 5 a day: day 2.'), texts())
+      and has('Trinket today in 12 runs') and '+84' in texts(), texts())
 mock.reals = 0
 mock.fire('CURRENCY_DISPLAY_UPDATE', 3469)
-check('Trinket from nothing: today cannot cover it, three days of five runs', ev('RP.GearPlan(125).from') == 'short'
-      and ev('#RP.GearPlan(125).rows') == 5 and has("Today can't cover it. Run these 3 days in a row."), texts())
+check('Trinket from nothing: everything left today, and how far short', ev('#RP.GearPlan(125).rows') == 12
+      and ev('RP.GearPlan(125).short') == 41 and has('41 short after today') and '+84' in texts(), texts())
 mock.reals = 42
 mock.fire('CURRENCY_DISPLAY_UPDATE', 3469)
 lua.execute('RP.C.pick = "Cutthroat\'s Signet"; RP.Fire("RP_CHANGED")')
-check('Ring (33 to go): a short same-day plan stays one column, no second option', has('Done today in 4 runs.') and ev('RP.GearPlan(75).alt') is None, texts())
+check('Ring (33 to go): four runs', has('Ring today in 4 runs') and '+39' in texts(), texts())
 mock.reals = 130
 mock.fire('CURRENCY_DISPLAY_UPDATE', 3469)
-check('enough Reals: buy it now', has('You can buy it now.') and has('enough'), texts())
+check('enough Reals: buy it now, and the window shrinks to that', has('You can buy it now.') and has('enough') and f.__h < 190, (f.__h, texts()))
 mock.reals = 42
 mock.fire('CURRENCY_DISPLAY_UPDATE', 3469)
 lua.execute('''for _, d in ipairs(RP.DUNGEONS) do if d.fast then for _, b in ipairs(d.bosses) do RP.C.looted[b.id] = b.reals end end end
 RP.C.pick = "Cutthroat's Signet"; RP.Fire("RP_CHANGED")''')
-check('nothing fast left today: the slow ones can still do it, or tomorrow', has('Done today in 5 runs. Or tomorrow: 4 runs.'), texts())
+check('nothing fast left today: the slow ones can still do it', has('Ring today in 5 runs') and '+33' in texts(), texts())
 lua.execute('for _, d in ipairs(RP.DUNGEONS) do RP.C.marked[d.key] = true end RP.Fire("RP_CHANGED")')
-check('nothing left at all today: plan from tomorrow', has('Nothing left today. Done tomorrow in 4 runs.') and has('0|r of 87 left today'), texts())
+check('nothing left at all today', has('Nothing left today.') and has('0|r of 87 left today'), texts())
 lua.execute('RP.C.marked = {}')
 check('Crates with nothing left', ev('RP.CratePlan().gain') == 0 and ev('#RP.CratePlan().rows') == 0)
 
-# --- everything fits inside the window (the panel is 290 - 78 - 10 = 202 tall)
+# --- everything fits inside the window, and the window is no taller than what it shows
 lua.execute('RP.C.looted = {}; RP.C.marked = {}; RP.C.pick = "Weakness Analyzer"; RP.Fire("RP_CHANGED")')
 lowest = lua.eval('''function(text) for _, o in ipairs(mock.objects) do
     if o.__kind == "FontString" and mock.visible(o) and o.__text:find(text, 1, true) then
         local p = o.__points[#o.__points] return -(p[#p]) end end end''')
-y = lowest('Done today in 11 runs')
-check('Gear: eleven runs in two columns and the last line still sit inside the window', y is not None and y + 14 <= 202, y)
+y = lowest('Trinket today in 11 runs')
+check('Gear: the last line sits inside the window', y is not None and 78 + y + 16 <= f.__h <= 290, (y, f.__h))
+click('Crates')
+y = lowest('crates today')
+check('Crates: the last line sits inside the window', y is not None and 78 + y + 16 <= f.__h <= 290, (y, f.__h))
+tall = f.__h
+lua.execute('RP.C.marked.scholo = true; RP.C.marked.lbrs = true; RP.C.marked.ubrs = true; RP.Fire("RP_CHANGED")')
+check('Crates: fewer dungeons left, shorter window (no dead space)', f.__h == tall - 3 * 22, (tall, f.__h))
+lua.execute('RP.C.marked = {}; RP.Fire("RP_CHANGED")')
+names = [ev('RP.CratePlan().rows[%d].name' % i) for i in range(1, 8)]
+check('Crates: most Reals first too', names == ['Scholomance', 'Lower Blackrock Spire', 'Stratholme (Living)', 'Stratholme (Undead)',
+      'Upper Blackrock Spire', 'Dire Maul East', 'Dire Maul West'], names)
+click('Gear')
+drop = f.GetScript(f, 'OnDragStop'); drop(f)
+check('dragging it keeps it by its top left corner', ev('RP.C.pos.x') == 321 and ev('RP.C.pos.y') == 654)
 
 # --- (Update 4) Today: mark a dungeon done by hand, hover for its bosses
 check('click Today', click('Today') and has('Click a dungeon you already ran today.') and has('87|r of 87 left today'), texts())
@@ -258,7 +283,7 @@ check('Nova: two bosses looted today are counted, an expired one and an unlooted
 lua.execute('NIT = { data = "broken" }; RP.Fire("RP_CHANGED")')
 check('Nova: data in an unknown shape is ignored quietly', has('87|r of 87 left today') and not errors(), errors())
 lua.execute('NIT = nil; RP.Fire("RP_CHANGED")')
-check('click Gear again', click('Gear') and has('Done today in 11 runs'))
+check('click Gear again', click('Gear') and has('Trinket today in 11 runs'))
 click('Crates')
 y = lowest('crates today')
 check('Crates: the last line sits inside the window', y is not None and y + 16 <= 202, y)

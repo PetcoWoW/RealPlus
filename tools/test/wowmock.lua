@@ -26,7 +26,7 @@ SetScript GetScript RegisterEvent UnregisterEvent Show Hide SetShown IsShown Cre
 SetColorTexture SetTexture SetTexCoord SetMask SetHighlightTexture SetFont SetTextColor SetJustifyH SetShadowColor
 SetShadowOffset SetWordWrap SetText GetText SetAutoFocus SetTextInsets SetMaxLetters ClearFocus SetFocus HasFocus
 SetStatusBarTexture SetStatusBarColor SetMinMaxValues SetValue GetValue SetThickness SetStartPoint SetEndPoint
-GetWidth GetHeight GetCenter GetEffectiveScale SetOwner AddLine AddDoubleLine IsOwned Click
+GetWidth GetHeight GetCenter GetEffectiveScale SetOwner AddLine AddDoubleLine IsOwned Click EnableMouseWheel GetLeft GetTop
 ]]):gmatch("%S+") do METHODS[name] = true end
 
 local Obj = {}
@@ -69,6 +69,8 @@ function m:SetHeight(h) self.__h = h end
 function m:GetWidth() return self.__w end
 function m:GetHeight() return self.__h end
 function m:GetCenter() return 0, 0 end
+function m:GetLeft() return 321 end
+function m:GetTop() return 654 end
 function m:GetEffectiveScale() return 1 end
 function m:GetFrameLevel() return self.__level or 1 end
 function m:SetFrameLevel(n) self.__level = n end

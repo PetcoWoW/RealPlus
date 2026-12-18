@@ -1,25 +1,21 @@
 -- Real+: the planner. Plain sums over Data.lua and today's note: no state of its own.
---   Gear:   the same day if what is left today can cover the item (however many runs), else the fewest days at an
---           easy pace: five fast runs a day at most.
---   Crates: every fast dungeon that still pays today, and the crates you end the day with.
+--   Gear:   (Update 5) today only, and simple: the dungeons that still pay, the one paying most first, as many as it
+--           takes to afford the item. That is also the fewest runs. Slow dungeons are listed like any other.
+--   Crates: every fast dungeon that still pays today, most Reals first, and the crates you end the day with.
 local ADDON, RP = ...
 
-local MAX_RUNS = 5
-
--- The fast dungeons, best first: Reals still to get today for the time a clear takes; the ones with nothing left
--- today go last, by what a full clear pays.
-local function FastList()
+-- The dungeons that still pay today, the one paying most first (on a tie the fast one, then by name).
+local function Paying(fastOnly)
     local list = {}
     for _, d in ipairs(RP.DUNGEONS) do
-        if d.fast then
-            list[#list + 1] = { d = d, left = RP.Left(d), full = d.total }
+        if d.fast or not fastOnly then
+            local left = RP.Left(d)
+            if left > 0 then list[#list + 1] = { d = d, left = left } end
         end
     end
     table.sort(list, function(a, b)
-        local ra, rb = a.left / a.d.minutes, b.left / b.d.minutes
-        if ra ~= rb then return ra > rb end
-        local fa, fb = a.full / a.d.minutes, b.full / b.d.minutes
-        if fa ~= fb then return fa > fb end
+        if a.left ~= b.left then return a.left > b.left end
+        if (a.d.fast or false) ~= (b.d.fast or false) then return a.d.fast or false end
         return a.d.name < b.d.name
     end)
     return list
@@ -177,102 +173,30 @@ function RP.Search(text)
     return out
 end
 
--- The slow dungeons that still pay today, the ones paying most first (fewest extra runs)
-local function SlowList()
-    local list = {}
-    for _, d in ipairs(RP.DUNGEONS) do
-        if not d.fast then
-            local left = RP.Left(d)
-            if left > 0 then list[#list + 1] = { d = d, left = left, full = d.total } end
-        end
-    end
-    table.sort(list, function(a, b)
-        if a.left ~= b.left then return a.left > b.left end
-        return a.d.name < b.d.name
-    end)
-    return list
-end
-
--- The easy pace: five fast runs a day at most, over the fewest days. Returns days, runs (nil: never).
-local function Light(need, fast, first)
-    for days = 1, 400 do
-        local today, full = 0, 0
-        for k = 1, math.min(MAX_RUNS, #fast) do
-            today, full = today + fast[k].left, full + fast[k].full
-            if first * today + (days - first) * full >= need then return days, k end
-        end
-    end
-    return nil
-end
-
--- The path to an item costing `cost` (Update 4: the same day first):
---   { have, need, rows = { { name, reals, d, slow, later }, ... }, days, runs, from, alt }
--- from: "now"      you can buy it
---       "today"    what is left today covers it: the rows are every run it takes, fast dungeons first, slow ones
---                  only when the fast ones don't reach. alt = { days, runs, tomorrow }: the easy pace, given when
---                  today's way is long or uses a slow dungeon (tomorrow: its days start tomorrow).
---       "short"    today can't cover it: the rows are the easy pace's daily run, over `days` days
---       "tomorrow" nothing fast is left today: the same, starting tomorrow
--- A row's `later` means that dungeon is done for today: its number is what it pays from tomorrow.
+-- The path to an item costing `cost`, today:
+--   { have, need, rows = { { name, reals, d }, ... }, gain, short }
+-- need 0: you can buy it now (no rows). Otherwise the rows are the runs, biggest first, until their Reals (gain)
+-- cover the need; if everything left today still isn't enough, the rows are everything and `short` is what's missing.
 function RP.GearPlan(cost)
     local have = RP.Reals()
-    local plan = { have = have, need = math.max(0, cost - have), rows = {}, days = 0, runs = 0, from = "now" }
+    local plan = { have = have, need = math.max(0, cost - have), rows = {}, gain = 0, short = 0 }
     if plan.need == 0 then return plan end
-    local fast, slow = FastList(), SlowList()
-    local fastLeft, slowLeft = 0, 0
-    for _, e in ipairs(fast) do fastLeft = fastLeft + e.left end
-    for _, e in ipairs(slow) do slowLeft = slowLeft + e.left end
-    local first = fastLeft > 0 and 1 or 0 -- how many of the easy pace's days are "today"
-
-    if plan.need <= fastLeft + slowLeft then
-        plan.from, plan.days = "today", 1
-        local got, usedSlow = 0, false
-        for _, e in ipairs(fast) do
-            if got >= plan.need then break end
-            if e.left > 0 then
-                plan.rows[#plan.rows + 1] = { name = e.d.name, reals = e.left, d = e.d }
-                got = got + e.left
-            end
-        end
-        for _, e in ipairs(slow) do
-            if got >= plan.need then break end
-            plan.rows[#plan.rows + 1] = { name = e.d.name, reals = e.left, d = e.d, slow = true }
-            got, usedSlow = got + e.left, true
-        end
-        plan.runs = #plan.rows
-        -- today's way is long, or leans on a slow dungeon: say what the easy pace would be
-        if plan.runs > MAX_RUNS or usedSlow then
-            local days, runs = Light(plan.need, fast, first)
-            if days and first == 0 then
-                plan.alt = { days = days, runs = runs, tomorrow = true }
-            elseif days and days > 1 then
-                plan.alt = { days = days, runs = runs }
-            end
-        end
-        return plan
+    for _, e in ipairs(Paying(false)) do
+        if plan.gain >= plan.need then break end
+        plan.rows[#plan.rows + 1] = { name = e.d.name, reals = e.left, d = e.d }
+        plan.gain = plan.gain + e.left
     end
-
-    plan.from = fastLeft > 0 and "short" or "tomorrow"
-    local days, runs = Light(plan.need, fast, first)
-    if not days then return plan end
-    plan.days, plan.runs = days, runs
-    for k = 1, runs do
-        local e = fast[k]
-        local later = e.left == 0
-        plan.rows[k] = { name = e.d.name, reals = later and e.full or e.left, d = e.d, later = later }
-    end
+    plan.short = math.max(0, plan.need - plan.gain)
     return plan
 end
 
--- Crates: { have, rows = { { name, reals }, ... }, gain, crates }
+-- Crates: { have, rows = { { name, reals, d }, ... }, gain, crates }
 function RP.CratePlan()
     local have = RP.Reals()
     local plan = { have = have, rows = {}, gain = 0 }
-    for _, e in ipairs(FastList()) do
-        if e.left > 0 then
-            plan.rows[#plan.rows + 1] = { name = e.d.name, reals = e.left, d = e.d }
-            plan.gain = plan.gain + e.left
-        end
+    for _, e in ipairs(Paying(true)) do
+        plan.rows[#plan.rows + 1] = { name = e.d.name, reals = e.left, d = e.d }
+        plan.gain = plan.gain + e.left
     end
     plan.crates = math.floor((have + plan.gain) / RP.CRATE_COST)
     return plan

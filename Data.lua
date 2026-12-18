@@ -10,9 +10,11 @@
 -- Still open: The Seven (Blackrock Depths) and the four raptors of Shaper's Terrace are left out (reports say they
 -- pay nothing). If one ever pays, Track.lua counts the Reals anyway.
 --
--- "fast" is Jay's call (Dec 18): the dungeons worth running for Reals. The slow ones (Blackrock Depths, Shaper's
--- Terrace, Sunken Temple, Dire Maul North, Blackmaw Hold) are never suggested; Reals looted there still count.
--- "minutes" is a full clear by Method's Reals-per-hour figures: it only decides the order.
+-- "fast" is Jay's call (Dec 18): the dungeons worth running for crates. The slow ones (Blackrock Depths, Shaper's
+-- Terrace, Sunken Temple, Dire Maul North, Blackmaw Hold) stay off the Crates tab; on the Gear tab every dungeon is
+-- listed by what it pays, with no slow marker (Update 5).
+-- "minutes" is a full clear by Method's Reals-per-hour figures (kept for reference: since Update 5 the lists go by
+-- Reals, most first, which is what Jay reads them by).
 local ADDON, RP = ...
 
 RP.CURRENCY = 3469
