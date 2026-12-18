@@ -85,6 +85,7 @@ function m:SetText(t)
     end
 end
 function m:GetText() return self.__text end
+function m:SetTexture(tex) self.__tex = tex end
 function m:SetFocus()
     if self.__focus then return end
     self.__focus = true
@@ -181,6 +182,7 @@ function UnitName() return "Petco" end
 function GetRealmName() return "Forever" end
 function UnitClass() return "Rogue", mock.class or "ROGUE", 4 end
 function GetCursorPosition() return 0, 0 end
+function geterrorhandler() return function(e) mock.errors[#mock.errors + 1] = "handler: " .. tostring(e) end end
 
 C_CurrencyInfo = { GetCurrencyInfo = function(id)
     if id ~= 3469 then return nil end

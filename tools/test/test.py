@@ -49,6 +49,24 @@ mock.fire('PLAYER_LOGIN')
 mock.fire('PLAYER_ENTERING_WORLD')
 check('starts without errors', not errors(), errors())
 
+# --- the minimap button
+mb = G.RealPlusMinimapButton
+check('minimap button is made at login and shown', mb is not None and mb.IsShown(mb))
+icon = lua.eval('''(function() for _, o in ipairs(mock.objects) do
+    if o.__kind == "Texture" and o.__parent == RealPlusMinimapButton and o.__tex == RP.ICON then return true end end return false end)()''')
+check('the icon path points into the addon folder', ev('RP.ICON') == 'Interface\\AddOns\\RealPlus\\media\\icon', ev('RP.ICON'))
+check("minimap button wears Real+'s own icon", icon is True)
+check('the icon file is a 64 x 64 image the game can read', os.path.getsize(os.path.join(root, 'media', 'icon.tga')) == 16428
+      and list(open(os.path.join(root, 'media', 'icon.tga'), 'rb').read(18)) == [0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 64, 0, 64, 0, 32, 40])
+mb.Click(mb)
+check('clicking it opens the window', G.RealPlusFrame is not None and G.RealPlusFrame.IsShown(G.RealPlusFrame))
+mb.Click(mb)
+check('clicking it again closes it', not G.RealPlusFrame.IsShown(G.RealPlusFrame))
+# one handler failing must not cost the others their turn
+lua.execute('''RP.On("RP_TEST", function() error("boom") end); RP.On("RP_TEST", function() mock.after = true end); RP.Fire("RP_TEST")''')
+check('a failing handler is reported and the next still runs', mock.after is True and len(errors()) == 1, errors())
+lua.execute('mock.errors = {}')
+
 # --- the data
 check('a full day pays 87 Reals', ev('RP.TOTAL') == 87, ev('RP.TOTAL'))
 totals = {d.key: d.total for d in G.RP.DUNGEONS.values()}

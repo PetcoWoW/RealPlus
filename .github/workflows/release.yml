@@ -82,6 +82,9 @@ jobs:
           CF_PROJECT_ID: ${{ vars.CF_PROJECT_ID }}
           CF_GAME_VERSIONS: ${{ vars.CF_GAME_VERSIONS }}
         run: |
+          # (Dec 18, Jay: "don't push anything else on CurseForge" while its first file is in review) while the file
+          # .github/curseforge-hold exists, releases go to GitHub (WowUp) only. Delete the file to send them again.
+          if [ -f .github/curseforge-hold ]; then echo "::notice::CurseForge is on hold (.github/curseforge-hold): this release went to GitHub only"; exit 0; fi
           if [ -z "$CF_API_TOKEN" ] || [ -z "$CF_PROJECT_ID" ]; then echo "::notice::CurseForge not set up yet (CF_API_TOKEN secret, CF_PROJECT_ID variable): skipped"; exit 0; fi
           API=https://wow.curseforge.com/api
           if [ -z "$CF_GAME_VERSIONS" ]; then

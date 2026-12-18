@@ -1,4 +1,5 @@
--- Real+: a minimap button. Click: the window. Drag: move it around the minimap.
+-- Real+: a minimap button with its own icon (media/icon.tga: a gold R with a green plus). Click: the window.
+-- Drag: move it around the minimap.
 local ADDON, RP = ...
 
 local mb
@@ -24,7 +25,7 @@ local function Build()
     bg:SetPoint("CENTER")
     local icon = mb:CreateTexture(nil, "ARTWORK")
     icon:SetSize(20, 20)
-    icon:SetTexture(RP.RealIcon())
+    icon:SetTexture(RP.ICON)
     if icon.SetMask then icon:SetMask("Interface\\CharacterFrame\\TempPortraitAlphaMask") end
     icon:SetPoint("CENTER")
     local border = mb:CreateTexture(nil, "OVERLAY")
@@ -54,9 +55,13 @@ local function Build()
     mb:SetScript("OnLeave", function() GameTooltip:Hide() end)
 end
 
-RP.On("RP_LOGIN", function()
+local function Ensure()
     if not (RP.DB and Minimap) then return end
     if not mb then Build() end
     Place()
     mb:Show()
-end)
+end
+
+-- at login, and again on entering the world (a loading screen later must find it still there)
+RP.On("RP_LOGIN", Ensure)
+RP.On("PLAYER_ENTERING_WORLD", Ensure)

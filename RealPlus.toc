@@ -1,12 +1,12 @@
 ## Interface: 16001
 ## Title: |cffe2b34aReal|r|cff8fd47f+|r
 ## Notes: A small Tarnished Undermine Real planner. Pick an item or go for crates and see which dungeons to run. Type /realplus.
-## Version: 1
+## Version: 2
 ## Author: PetcoWoW
 ## X-Website: https://github.com/PetcoWoW/RealPlus
 ## X-License: All Rights Reserved
 ## SavedVariables: RealPlusDB
-## IconTexture: Interface\Icons\INV_Misc_Coin_01
+## IconTexture: Interface\AddOns\RealPlus\media\icon
 
 Core.lua
 Version.lua

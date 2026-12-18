@@ -6,6 +6,7 @@ local ADDON, RP = ...
 local GetMeta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
 RP.VERSION = (GetMeta and GetMeta(ADDON, "Version")) or "dev"
 RP.BUILD = tonumber(GetMeta and GetMeta(ADDON, "X-Build") or "") or 0
+RP.ICON = "Interface\\AddOns\\" .. ADDON .. "\\media\\icon"
 
 -- now, by the game server's clock (a computer clock that is off must not move the daily reset)
 function RP.Time()
@@ -36,10 +37,15 @@ function RP.On(event, fn)
     table.insert(handlers[event], fn)
 end
 
+-- Each handler runs on its own: if one fails, the game's error handler hears of it and the rest still run (a failed
+-- handler must never cost the others their turn: the minimap button is made by one).
 function RP.Fire(event, ...)
     local list = handlers[event]
     if not list then return end
-    for i = 1, #list do list[i](...) end
+    for i = 1, #list do
+        local ok, err = pcall(list[i], ...)
+        if not ok and geterrorhandler then geterrorhandler()(err) end
+    end
 end
 
 eventFrame:SetScript("OnEvent", function(_, event, ...)
