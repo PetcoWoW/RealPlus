@@ -182,7 +182,7 @@ check('a Real from an unlisted mob breaks nothing', not errors(), errors())
 # --- crates
 check('click Crates', click('Crates'))
 plan = lua.eval('RP.CratePlan()')
-gain = 54 - 3
+gain = 50 - 2  # (Update 6) the fast dungeons pay 54, 50 without their four slow bosses; Jandice and Rattlegore are paid
 check('Crates: every fast dungeon that pays, and the total', len(plan.rows) == 7 and plan.gain == gain and plan.crates == (42 + gain) // 5,
       (len(plan.rows), plan.gain, plan.crates))
 check('Crates: the window says it', has('%d crates today' % ((42 + gain) // 5)) and has('+%d' % gain), texts())
@@ -248,7 +248,35 @@ check('Crates: fewer dungeons left, shorter window (no dead space)', f.__h == ta
 lua.execute('RP.C.marked = {}; RP.Fire("RP_CHANGED")')
 names = [ev('RP.CratePlan().rows[%d].name' % i) for i in range(1, 8)]
 check('Crates: most Reals first too', names == ['Scholomance', 'Lower Blackrock Spire', 'Stratholme (Living)', 'Stratholme (Undead)',
-      'Upper Blackrock Spire', 'Dire Maul East', 'Dire Maul West'], names)
+      'Upper Blackrock Spire', 'Dire Maul West', 'Dire Maul East'], names)
+# --- (Update 6) slow bosses: orange in the boss list, left out of the Crates sums, counted everywhere else
+left = lua.eval('function(key, quick) for _, d in ipairs(RP.DUNGEONS) do if d.key == key then return RP.Left(d, quick) end end end')
+nslow = lua.eval('(function() local n = 0 for _, d in ipairs(RP.DUNGEONS) do for _, b in ipairs(d.bosses) do if b.slow then n = n + 1 end end end return n end)()')
+check('eight bosses are marked slow', nslow == 8, nslow)
+check('Scholomance: 13 in all, 12 without Kirtonos', left('scholo') == 13 and left('scholo', True) == 12, (left('scholo'), left('scholo', True)))
+check('a dungeon with no slow boss counts the same both ways', left('ubrs') == 6 and left('ubrs', True) == 6)
+rows = {ev('RP.CratePlan().rows[%d].name' % i): ev('RP.CratePlan().rows[%d].reals' % i) for i in range(1, 8)}
+check('Crates rows leave the slow bosses out', rows == {'Scholomance': 12, 'Lower Blackrock Spire': 9, 'Stratholme (Living)': 7,
+      'Stratholme (Undead)': 7, 'Upper Blackrock Spire': 6, 'Dire Maul West': 5, 'Dire Maul East': 4}, rows)
+check('Crates: 50 for the day, and the crates follow', ev('RP.CratePlan().gain') == 50 and ev('RP.CratePlan().crates') == (42 + 50) // 5
+      and has('+50') and has('%d crates today' % ((42 + 50) // 5)), texts())
+row = lua.eval('''function(name) for _, o in ipairs(mock.objects) do
+    if o.__kind == "Frame" and o.d and o.d.name == name and o.reals and mock.visible(o) then return o end end end''')
+r = row('Scholomance')
+check('Crates: the Scholomance row says +12', r is not None and r.reals.__text == '+12', r and r.reals.__text)
+enter = r.GetScript(r, 'OnEnter'); enter(r)
+tip = {l.left: l for l in lua.eval('GameTooltip.__lines').values()}
+k, j = tip.get('Kirtonos the Herald'), tip.get('Jandice Barov')
+orange = lambda l: l is not None and l.r > 0.9 and 0.5 < l.g < 0.65 and l.b < 0.3
+check('hover: Kirtonos is orange, still +1, with why under him', orange(k) and k.right == '+1' and '   needs Blood of Innocents' in tip, list(tip))
+check('hover: an ordinary boss is white, no reason line', j is not None and j.r == 1 and j.g == 1 and j.b == 1 and len(tip) == 1 + 13 + 1, len(tip))
+lua.execute('RP.C.looted[10506] = 1; RP.Fire("RP_CHANGED")')
+enter(r)
+tip = {l.left: l for l in lua.eval('GameTooltip.__lines').values()}
+check('hover: a slow boss already paid just says done', tip['Kirtonos the Herald'].right == 'done' and '   needs Blood of Innocents' not in tip, list(tip))
+check('Crates: a paid slow boss changes nothing there', ev('RP.CratePlan().gain') == 50)
+lua.execute('RP.C.looted[10506] = nil; RP.Fire("RP_CHANGED")')
+check('no errors after hovering', not errors(), errors())
 click('Gear')
 drop = f.GetScript(f, 'OnDragStop'); drop(f)
 check('dragging it keeps it by its top left corner', ev('RP.C.pos.x') == 321 and ev('RP.C.pos.y') == 654)
@@ -264,7 +292,7 @@ check('a click marks it done for today', c.reals.__text == 'done' and has('74|r 
 enter = c.GetScript(c, 'OnEnter'); enter(c)
 check('hovering lists its bosses without error', not errors(), errors())
 click('Crates')
-check('Crates leaves a done dungeon out', ev('#RP.CratePlan().rows') == 6 and ev('RP.CratePlan().gain') == 41 and not has('Scholomance'), texts())
+check('Crates leaves a done dungeon out', ev('#RP.CratePlan().rows') == 6 and ev('RP.CratePlan().gain') == 38 and not has('Scholomance'), texts())
 click('Today')
 c.Click(c)
 check('a second click undoes it', c.reals.__text == '+13' and has('87|r of 87 left today') and ev('RP.C.marked.scholo') is None, texts())

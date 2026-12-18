@@ -22,6 +22,7 @@ local SOFT  = { 0.847, 0.824, 0.769 }
 local GRAY  = { 0.788, 0.765, 0.714 }
 local DIM   = { 0.600, 0.580, 0.540 }
 local BLUE  = { 0.498, 0.698, 1.000 }
+local ORANGE = { 0.949, 0.573, 0.243 }
 local DARK  = { 0.106, 0.114, 0.133 }
 local WHITE = { 1, 1, 1 }
 
@@ -67,7 +68,7 @@ local function Hex(c)
     return string.format("|cff%02x%02x%02x", math.floor(c[1] * 255 + 0.5), math.floor(c[2] * 255 + 0.5), math.floor(c[3] * 255 + 0.5))
 end
 
--- Hovering a dungeon: its bosses, what each pays, which are done today
+-- Hovering a dungeon: its bosses, what each pays, which are done today. A slow boss (Data.lua) is orange, with why.
 local function ShowTip(owner)
     local d = owner.d
     if not d then return end
@@ -76,6 +77,9 @@ local function ShowTip(owner)
     for _, boss in ipairs(d.bosses) do
         if RP.Paid(boss) then
             GameTooltip:AddDoubleLine(boss.name, "done", 0.6, 0.6, 0.6, 0.6, 0.6, 0.6)
+        elseif boss.slow then
+            GameTooltip:AddDoubleLine(boss.name, "+" .. boss.reals, ORANGE[1], ORANGE[2], ORANGE[3], ORANGE[1], ORANGE[2], ORANGE[3])
+            GameTooltip:AddLine("   " .. boss.slow, DIM[1], DIM[2], DIM[3])
         else
             GameTooltip:AddDoubleLine(boss.name, "+" .. boss.reals, 1, 1, 1, GREEN[1], GREEN[2], GREEN[3])
         end

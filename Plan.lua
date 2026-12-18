@@ -2,14 +2,16 @@
 --   Gear:   (Update 5) today only, and simple: the dungeons that still pay, the one paying most first, as many as it
 --           takes to afford the item. That is also the fewest runs. Slow dungeons are listed like any other.
 --   Crates: every fast dungeon that still pays today, most Reals first, and the crates you end the day with.
+--           (Update 6) Slow bosses (Data.lua) are left out of these sums: a crate run skips them.
 local ADDON, RP = ...
 
 -- The dungeons that still pay today, the one paying most first (on a tie the fast one, then by name).
-local function Paying(fastOnly)
+-- quick: fast dungeons only, counted without their slow bosses.
+local function Paying(quick)
     local list = {}
     for _, d in ipairs(RP.DUNGEONS) do
-        if d.fast or not fastOnly then
-            local left = RP.Left(d)
+        if d.fast or not quick then
+            local left = RP.Left(d, quick)
             if left > 0 then list[#list + 1] = { d = d, left = left } end
         end
     end

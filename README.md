@@ -6,9 +6,10 @@ dungeons to run.
 - **Gear:** search an item Pix Xizzix sells (typos are fine). Real+ shows the Reals you hold against its price, then
   the dungeons to run today, the one paying most first, with their total and one plain line: "Ring today in 4 runs",
   or how far short today leaves you.
-- **Crates:** the dungeons worth running today and how many crates you end the day with.
+- **Crates:** the dungeons worth running today and how many crates you end the day with. Bosses that cost far more
+  time than their one Real (a summon, keys, a chase) are left out of these sums.
 - **Today:** every dungeon and what it still pays today. Click one you already ran to mark it done; click again to
-  undo. Hover any dungeon for its bosses.
+  undo. Hover any dungeon for its bosses; the slow ones are orange, with a few words on why.
 
 Open it with the minimap button or `/realplus`. Escape closes it. Drag it anywhere; it remembers.
 

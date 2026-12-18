@@ -128,11 +128,11 @@ function RP.ToggleDone(d)
     RP.Fire("RP_CHANGED")
 end
 
--- Reals a dungeon can still pay today
-function RP.Left(d)
+-- Reals a dungeon can still pay today. quick: without its slow bosses (the Crates tab plans that way).
+function RP.Left(d, quick)
     local n = 0
     for _, boss in ipairs(d.bosses) do
-        if not RP.Paid(boss) then n = n + boss.reals end
+        if not (quick and boss.slow) and not RP.Paid(boss) then n = n + boss.reals end
     end
     return n
 end
