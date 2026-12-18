@@ -41,7 +41,8 @@ function RP.Items()
     for _, it in ipairs(RP.ITEMS) do
         local v = vendor[it[1]]
         local mine = it[4] == nil or (class ~= nil and it[4]:find(class, 1, true) ~= nil)
-        out[#out + 1] = { name = it[1], slot = it[2], cost = v and v.cost or it[3], mine = mine, link = v and v.link }
+        out[#out + 1] = { name = it[1], slot = it[2], cost = v and v.cost or it[3], mine = mine, link = v and v.link,
+            classes = it[4] }
         known[it[1]] = true
     end
     for name, v in pairs(vendor) do
@@ -65,15 +66,114 @@ function RP.FindItem(name)
     return nil
 end
 
--- Items whose name or slot holds the text typed, your class's first
+---------------------------------------------------------------------------
+-- Search: forgiving. "cuthroat", "ring awarness" and "trinkt" all find what was meant.
+---------------------------------------------------------------------------
+local function Norm(s)
+    return (s:lower():gsub("'", ""):gsub("[^%w%s]", " "))
+end
+
+-- how many single-letter edits turn a into b (both short)
+local function Edits(a, b)
+    local la, lb = #a, #b
+    if math.abs(la - lb) > 2 then return 99 end
+    local prev, cur = {}, {}
+    for j = 0, lb do prev[j] = j end
+    for i = 1, la do
+        cur[0] = i
+        local ca = a:byte(i)
+        for j = 1, lb do
+            local cost = ca == b:byte(j) and 0 or 1
+            local v = prev[j] + 1
+            if cur[j - 1] + 1 < v then v = cur[j - 1] + 1 end
+            if prev[j - 1] + cost < v then v = prev[j - 1] + cost end
+            cur[j] = v
+        end
+        prev, cur = cur, prev
+    end
+    return prev[lb]
+end
+
+-- how well one typed word fits one word of an item: 100 the word itself, 90 its start, 80 inside it; below that
+-- the forgiving matches: a typo or two (70, 60), or its letters in order (45). nil: no fit.
+local function Fit(typed, word)
+    if word == typed then return 100 end
+    local n = #typed
+    if word:sub(1, n) == typed then return 90 end
+    if word:find(typed, 1, true) then return 80 end
+    -- (typos are looked for only where the first letter is right: that is where they almost never are, and it
+    -- keeps a search to a fraction of a millisecond)
+    if n >= 3 and word:byte(1) == typed:byte(1) then
+        local allow = n >= 7 and 2 or 1
+        local best = Edits(typed, word)
+        -- a typo in a word still being typed: against the word's start too
+        local d = Edits(typed, word:sub(1, n))
+        if d < best then best = d end
+        d = Edits(typed, word:sub(1, n + 1))
+        if d < best then best = d end
+        if best <= allow then return 70 - best * 10 end
+    end
+    if n >= 4 and word:sub(1, 1) == typed:sub(1, 1) then
+        local pos = 1
+        for i = 1, n do
+            local at = word:find(typed:sub(i, i), pos, true)
+            if not at then return nil end
+            pos = at + 1
+        end
+        return 45
+    end
+    return nil
+end
+
+local wordsOf = {} -- item name -> its words, worked out once
+
+-- The items that fit the text typed, best first. Straight matches (the text is in the name, slot or class) come
+-- alone when there are any; the forgiving ones only show when nothing matches straight. Your class's things lead.
 function RP.Search(text)
-    text = (text or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
-    local out = {}
-    for _, it in ipairs(RP.Items()) do
-        if text == "" or it.name:lower():find(text, 1, true) or it.slot:lower():find(text, 1, true) then
+    local items = RP.Items()
+    local q = Norm(text or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    if q == "" then return items end
+    local typed = {}
+    for w in q:gmatch("%S+") do typed[#typed + 1] = w end
+    local out, straight = {}, false
+    for _, it in ipairs(items) do
+        local known = wordsOf[it.name]
+        if not known then
+            known = { name = Norm(it.name), words = {} }
+            for w in (known.name .. " " .. Norm(it.slot) .. " " .. Norm(it.classes or "")):gmatch("%S+") do
+                known.words[#known.words + 1] = w
+            end
+            wordsOf[it.name] = known
+        end
+        local name, words = known.name, known.words
+        local total, low = 0, 100
+        for _, tw in ipairs(typed) do
+            local best
+            for _, w in ipairs(words) do
+                local s = Fit(tw, w)
+                if s and (not best or s > best) then best = s end
+            end
+            if not best then total = nil break end
+            total = total + best
+            if best < low then low = best end
+        end
+        if total then
+            it.score = total / #typed + (name:find(q, 1, true) and 20 or 0)
+            it.straight = low >= 80
+            straight = straight or it.straight
             out[#out + 1] = it
         end
     end
+    if straight then
+        local only = {}
+        for _, it in ipairs(out) do if it.straight then only[#only + 1] = it end end
+        out = only
+    end
+    table.sort(out, function(a, b)
+        if a.mine ~= b.mine then return a.mine end
+        if a.score ~= b.score then return a.score > b.score end
+        return a.name < b.name
+    end)
     return out
 end
 

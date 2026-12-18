@@ -100,8 +100,17 @@ function m:HasFocus() return self.__focus or false end
 function m:SetMinMaxValues(a, b) self.__min, self.__max = a, b end
 function m:SetValue(v) self.__value = v end
 function m:GetValue() return self.__value end
+-- A click, the way the game delivers it: mouse down, then (if the button is still on screen) the click itself.
+-- mock.focusDrops: the game takes the focus from a text box on that same mouse-down, before the button hears of it.
 function m:Click()
-    if self.__scripts.OnClick then mock.call("OnClick", self.__scripts.OnClick, self, "LeftButton") end
+    if mock.focusDrops then
+        for _, o in ipairs(mock.objects) do
+            if o.__kind == "EditBox" and o.__focus then o:ClearFocus() end
+        end
+    end
+    if not mock.visible(self) then return end
+    if self.__scripts.OnMouseDown then mock.call("OnMouseDown", self.__scripts.OnMouseDown, self, "LeftButton") end
+    if mock.visible(self) and self.__scripts.OnClick then mock.call("OnClick", self.__scripts.OnClick, self, "LeftButton") end
 end
 
 function CreateFrame(kind, name, parent) return new(kind, name, parent) end

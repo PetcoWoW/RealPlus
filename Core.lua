@@ -24,6 +24,27 @@ function RP.Secret(v)
 end
 
 ---------------------------------------------------------------------------
+-- When something of ours fails: keep the last few (for /realplus debug), then tell the game's error handler as usual
+---------------------------------------------------------------------------
+function RP.Oops(err)
+    local db = RP.DB
+    if db then
+        db.errors = type(db.errors) == "table" and db.errors or {}
+        table.insert(db.errors, 1, "v" .. tostring(RP.VERSION) .. " " .. tostring(err))
+        while #db.errors > 5 do table.remove(db.errors) end
+    end
+    if geterrorhandler then geterrorhandler()(err) end
+end
+
+-- for the window's buttons and boxes: the same, around one script
+function RP.Guard(fn)
+    return function(...)
+        local ok, err = pcall(fn, ...)
+        if not ok then RP.Oops(err) end
+    end
+end
+
+---------------------------------------------------------------------------
 -- Events: game events and our own ("RP_*") share one dispatcher
 ---------------------------------------------------------------------------
 local eventFrame = CreateFrame("Frame")
@@ -44,7 +65,7 @@ function RP.Fire(event, ...)
     if not list then return end
     for i = 1, #list do
         local ok, err = pcall(list[i], ...)
-        if not ok and geterrorhandler then geterrorhandler()(err) end
+        if not ok then RP.Oops(err) end
     end
 end
 
@@ -95,4 +116,19 @@ end
 
 RealPlus_Toggle = RP.Toggle
 SLASH_REALPLUS1 = "/realplus"
-SlashCmdList.REALPLUS = function() RP.Toggle() end
+-- /realplus debug: what Real+ knows, in chat, for a screenshot when something looks wrong (the only chat it ever writes)
+local function Debug()
+    local c = RP.C or {}
+    local paid = 0
+    for _ in pairs(c.looted or {}) do paid = paid + 1 end
+    print("|cffe2b34aReal+|r " .. tostring(RP.VERSION) .. " (build " .. tostring(RP.BUILD) .. ")")
+    print("  Reals " .. tostring(RP.Reals and RP.Reals()) .. ", tab " .. tostring(c.tab) .. ", picked " .. tostring(c.pick)
+        .. ", bosses noted today " .. paid)
+    local errors = RP.DB and RP.DB.errors or {}
+    if #errors == 0 then print("  no errors noted") end
+    for i, e in ipairs(errors) do print("  error " .. i .. ": " .. tostring(e)) end
+end
+
+SlashCmdList.REALPLUS = function(msg)
+    if type(msg) == "string" and msg:lower():find("debug", 1, true) then Debug() else RP.Toggle() end
+end

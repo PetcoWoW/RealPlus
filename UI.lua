@@ -22,6 +22,7 @@ local WHITE = { 1, 1, 1 }
 
 local f, gear, crates, search, list
 local Refresh
+local Guard = RP.Guard
 
 ---------------------------------------------------------------------------
 -- Small pieces
@@ -77,12 +78,18 @@ end
 ---------------------------------------------------------------------------
 local LIST_ROWS = 5
 
+-- put the list away now and show what is picked
+local function CloseList()
+    list.closing = nil
+    list:Hide()
+    Refresh()
+end
+
 local function Pick(item)
     RP.C.pick = item.name
     search.typing = false
+    CloseList()
     search:ClearFocus()
-    list:Hide()
-    Refresh()
 end
 
 local function ShowList(text)
@@ -140,7 +147,11 @@ local function BuildList()
         b.name = Text(b, 13, BLUE)
         b.name:SetPoint("LEFT", 8, 0)
         b.name:SetPoint("RIGHT", b.slot, "LEFT", -8, 0)
-        b:SetScript("OnClick", function(self) if self.item then Pick(self.item) end end)
+        -- (Update 3) picked as the mouse goes down: the game can take the search box's focus on that same click,
+        -- and a pick that waited for the mouse to come up arrived after the list was gone (so nothing happened)
+        local pick = Guard(function(self) if self.item then Pick(self.item) end end)
+        b:SetScript("OnMouseDown", pick)
+        b:SetScript("OnClick", pick)
         list.rows[i] = b
     end
     list.note = Text(list, 12, GRAY)
@@ -174,29 +185,44 @@ local function BuildGear()
     search.hint:SetPoint("LEFT", 10, 0)
     search.hint:SetText("Search item or slot")
 
-    search:SetScript("OnEditFocusGained", function(self)
+    search:SetScript("OnEditFocusGained", Guard(function(self)
         self.typing = true
+        list.closing = nil
         self:SetText("")
         self.cost:Hide()
         self.hint:Show()
         ShowList("")
-    end)
-    search:SetScript("OnTextChanged", function(self)
+    end))
+    search:SetScript("OnTextChanged", Guard(function(self)
         if not self.typing then return end
         local t = self:GetText() or ""
         self.hint:SetShown(t == "")
         ShowList(t)
-    end)
-    search:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-    search:SetScript("OnEnterPressed", function(self)
-        local first = list.found and list.found[1]
-        if first then Pick(first) else self:ClearFocus() end
-    end)
-    search:SetScript("OnEditFocusLost", function(self)
+    end))
+    search:SetScript("OnEscapePressed", Guard(function(self)
         self.typing = false
-        list:Hide()
-        Refresh()
-    end)
+        CloseList()
+        self:ClearFocus()
+    end))
+    search:SetScript("OnEnterPressed", Guard(function(self)
+        local first = list.found and list.found[1]
+        if first and self.typing then Pick(first) else
+            self.typing = false
+            CloseList()
+            self:ClearFocus()
+        end
+    end))
+    -- Focus gone without a pick (a click somewhere else): the list stays up a moment longer, so that if the click
+    -- was on one of its rows, the row still gets it. Then it goes away and the box shows what is picked.
+    search:SetScript("OnEditFocusLost", Guard(function(self)
+        if not self.typing then return end
+        self.typing = false
+        local mark = {}
+        list.closing = mark
+        C_Timer.After(0.3, function()
+            if list.closing == mark and not search.typing then CloseList() end
+        end)
+    end))
 
     gear.have = Text(gear, 13, WHITE)
     gear.have:SetPoint("TOPLEFT", 0, -41)
@@ -336,11 +362,16 @@ local function Tab(label, x, key)
     b.label = Text(b, 13, TEXT, "CENTER")
     b.label:SetPoint("CENTER")
     b.label:SetText(label)
-    b:SetScript("OnClick", function()
+    b:SetScript("OnClick", Guard(function()
         RP.C.tab = key
-        if search then search:ClearFocus() end
-        Refresh()
-    end)
+        if search then
+            search.typing = false
+            CloseList()
+            search:ClearFocus()
+        else
+            Refresh()
+        end
+    end))
     function b.Set(on)
         if on then
             b.bg:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 1)
@@ -380,7 +411,13 @@ local function Build()
         local point, _, rel, x, y = self:GetPoint()
         RP.C.pos = { point, rel, x, y }
     end)
-    f:SetScript("OnMouseDown", function() if search then search:ClearFocus() end end)
+    f:SetScript("OnMouseDown", Guard(function()
+        if search and search.typing then
+            search.typing = false
+            CloseList()
+            search:ClearFocus()
+        end
+    end))
     f:Hide()
     Fill(f, "BACKGROUND", 0, 0, 0, 0.60):SetAllPoints()
     Border(f, 1, 1, 1, 0.16)
@@ -411,7 +448,7 @@ local function Build()
         x:SetText("x")
     end
     Fill(close, "HIGHLIGHT", 1, 1, 1, 0.10):SetAllPoints()
-    close:SetScript("OnClick", function() f:Hide() end)
+    close:SetScript("OnClick", Guard(function() f:Hide() end))
 
     local label = Text(f, 12, SOFT, "RIGHT")
     label:SetPoint("RIGHT", close, "LEFT", -2, 0)
@@ -432,8 +469,15 @@ local function Build()
     BuildGear()
     BuildCrates()
 
-    f:SetScript("OnShow", function() RP.CheckReset(); Refresh() end)
-    f:SetScript("OnHide", function() if search then search:ClearFocus() end end)
+    f:SetScript("OnShow", Guard(function() RP.CheckReset(); Refresh() end))
+    f:SetScript("OnHide", Guard(function()
+        if search then
+            search.typing = false
+            list.closing = nil
+            list:Hide()
+            search:ClearFocus()
+        end
+    end))
 end
 
 Refresh = function()

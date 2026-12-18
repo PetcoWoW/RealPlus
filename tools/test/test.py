@@ -119,6 +119,38 @@ check('Gear: four runs today', has('Done today in 4 runs.'), texts())
 check('Gear: best dungeon first', texts().index('Scholomance') < texts().index('Stratholme (Living)'), texts())
 check('no errors so far', not errors(), errors())
 
+# --- (Update 3) the pick lands even when the game takes the box's focus on the same click
+mock.focusDrops = True
+box.SetFocus(box)
+box.SetText(box, 'stalw')
+check('focus dropped by the click: the pick still lands', click('Stalwart Cloak') and ev('RP.C.pick') == 'Stalwart Cloak'
+      and has('40 / 75') and box.GetText(box) == 'Stalwart Cloak', (ev('RP.C.pick'), texts()))
+mock.focusDrops = False
+box.SetFocus(box)
+box.SetText(box, 'rin')
+box.ClearFocus(box)
+check('clicking away: the list lingers a moment, nothing is picked', has('Ring of Awareness') and ev('RP.C.pick') == 'Stalwart Cloak')
+mock.run(2)
+check('then it closes and the box shows the pick again', not has('Ring of Awareness') and box.GetText(box) == 'Stalwart Cloak', texts())
+box.SetFocus(box)
+box.SetText(box, 'cutthr')
+enter = box.GetScript(box, 'OnEnterPressed')
+enter(box)
+check('Enter picks the first result', ev('RP.C.pick') == "Cutthroat's Signet" and has('Done today in 4 runs.'), texts())
+
+# --- (Update 3) forgiving search
+first = lambda q: lua.eval('function(q) local r = RP.Search(q) return r[1] and r[1].name end')(q)
+count = lambda q: lua.eval('function(q) return #RP.Search(q) end')(q)
+check('typo: "cuthroat"', first('cuthroat') == "Cutthroat's Signet", first('cuthroat'))
+check('typo: "ring awarness"', first('ring awarness') == 'Ring of Awareness', first('ring awarness'))
+check('typo: "trinkt" finds the four trinkets', count('trinkt') == 4, count('trinkt'))
+check('typo: "asasin"', first('asasin') == "Assassin's Waistguard", first('asasin'))
+check('half a word with a slip: "weaknes anal"', first('weaknes anal') == 'Weakness Analyzer', first('weaknes anal'))
+check('a straight match is not padded with near misses: "ring" is the four rings', count('ring') == 4, count('ring'))
+check('by class: "druid" finds the druid pieces', count('druid') == 7, count('druid'))
+check('nonsense finds nothing', count('zzzz') == 0 and count('qqq xyz') == 0)
+check('no errors after searching', not errors(), errors())
+
 # --- looting
 mock.loot = lua.eval('{ { real = true, amount = 1, npc = 10506 }, { npc = 10506 } }')  # Kirtonos
 mock.fire('LOOT_READY')
@@ -199,13 +231,25 @@ check('Pix: something new becomes searchable, the crate does not',
 
 # --- other classes, saved data, closing
 mock['class'] = 'DRUID'
-check('your class first in search', ev('RP.Search("")[1].mine') is True and ev('RP.Search("belt")[1].name') == "Caretaker's Cord",
-      ev('RP.Search("belt")[1].name'))
+belts = lua.eval('(function() local r, out = RP.Search("belt"), {} for i = 1, 3 do out[i] = r[i].name end return table.concat(out, "|") end)()')
+check('your class first in search', ev('RP.Search("")[1].mine') is True
+      and sorted(belts.split('|')) == ["Caretaker's Cord", 'Elunite Cord', "Shifter's Belt"], belts)
 mock.fire('PLAYER_LOGIN')
 check('saved data survives a second login', ev('RP.C.pick') == 'Weakness Analyzer' and ev('RP.DB.vendor["Cutthroat\'s Signet"].cost') == 80)
 G.RealPlus_Toggle()
 check('toggle closes it', not f.IsShown(f))
 G.RealPlus_Toggle()
+
+# --- /realplus debug, and the errors it keeps
+lua.execute('RP.Guard(function() error("kaboom") end)()')
+check('a failing script is kept for /realplus debug', len(errors()) == 1 and 'kaboom' in ev('RP.DB.errors[1]'), errors())
+lua.execute('mock.errors = {}')
+G.SlashCmdList.REALPLUS('debug')
+check('/realplus debug runs', not errors(), errors())
+t0 = time.time()
+lua.execute('for i = 1, 200 do RP.Search("cuthroat signt") end')
+ms = (time.time() - t0) * 1000 / 200
+check('a search takes under 2 ms (%.3f ms)' % ms, ms < 2.0)
 
 # --- speed: a redraw is a handful of sums
 t0 = time.time()
