@@ -56,6 +56,10 @@ shows; a list longer than fits scrolls with the mouse wheel.
 - Wowhead Forever's "Dropped by" list for the currency, as compiled in
   [GG Forge's daily-reals](https://github.com/GG-Forge-Dev/daily-reals) (MIT): NPC ids and Real counts. Its encounter
   ids come from DBM-Dungeons.
+- [Dungeon Journal](https://www.curseforge.com/wow/addons/dungeonjournal) by Exehn: the list of bosses that pay was
+  compared against its own (they agree, except that the journal counts the four raptors of Shaper's Terrace and
+  gives King Gordok one Real where Real+ has three); the instance numbers of the two new dungeons and the room
+  names that tell a dungeon's wings apart are from it.
 - A visit to Pix updates the prices from his own window.
 
 ## For whoever works on it

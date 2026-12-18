@@ -555,6 +555,19 @@ check('Stratholme holds two of ours: both lead until a boss tells which', ev('RP
 loot(10808)  # Timmy the Cruel
 check('a boss of the Living side paid: it is the Living side', ev('RP.HereStatus()') == 'Where: Stratholme (Living) (number 329)'
       and planned(75)[0] == 'Stratholme (Living)' and planned(75)[1] != 'Stratholme (Undead)', (ev('RP.HereStatus()'), planned(75)))
+lua.execute('mock.here = { name = "Stratholme", id = 329, left = 0, bosses = {}, room = "Elders\' Square" }')
+mock.fire('ZONE_CHANGED')
+check('the room you stand in tells the two Stratholmes apart', ev('RP.HereStatus()') == 'Where: Stratholme (Undead) (number 329)'
+      and planned(75)[0] == 'Stratholme (Undead)', (ev('RP.HereStatus()'), planned(75)))
+lua.execute('mock.here = { name = "Blackrock Spire", id = 229, left = 0, bosses = {}, room = "Hall of Binding" }')
+mock.fire('PLAYER_ENTERING_WORLD')
+check('and the two halves of Blackrock Spire', ev('RP.HereStatus()') == 'Where: Upper Blackrock Spire (number 229)', ev('RP.HereStatus()'))
+lua.execute('mock.here.room = "Somewhere Unnamed"')
+mock.fire('ZONE_CHANGED_INDOORS')
+check('a room not on the list keeps what was known', ev('RP.HereStatus()') == 'Where: Upper Blackrock Spire (number 229)', ev('RP.HereStatus()'))
+inst('Fortaleza Fauzanegra', 2974)
+mock.fire('PLAYER_ENTERING_WORLD')
+check('Blackmaw Hold is known by its number, whatever the language', ev('RP.HereStatus()') == 'Where: Blackmaw Hold (number 2974)', ev('RP.HereStatus()'))
 inst('Blackmaw Hold', 2801)
 mock.fire('PLAYER_ENTERING_WORLD')
 check('a new dungeon is found by its name', ev('RP.HereStatus()') == 'Where: Blackmaw Hold (number 2801)' and ev('RP.DB.instances') is None, ev('RP.HereStatus()'))

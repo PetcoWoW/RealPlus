@@ -7,3 +7,8 @@ add-on policy asks. It may not be copied, modified and redistributed, or republi
 The boss and vendor facts in Data.lua (which bosses pay Reals, how many, NPC and encounter ids, prices) were checked
 against Method's WoW Forever guide and GG Forge's daily-reals (MIT License, Copyright (c) 2026 GG Forge), whose
 list comes from Wowhead and whose encounter ids come from DBM-Dungeons.
+
+Real+ reads Dungeon Journal's (ForeverDungeonJournal, by Exehn) record of looted Reals when that addon is installed,
+through the journal's own functions, and changes nothing of it. The facts it uses to tell where you are (the
+instance numbers of Blackmaw Hold and Shaper's Terrace, the room names of each dungeon wing) were looked up in
+Dungeon Journal 3.0.12. No code of Dungeon Journal is included.

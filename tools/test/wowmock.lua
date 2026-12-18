@@ -204,6 +204,7 @@ function GetInstanceInfo()
     return h.name, "party", 1, "Normal", 5, 0, false, h.id
 end
 function GetRealZoneText() return mock.here and mock.here.name or "Stranglethorn Vale" end
+function GetSubZoneText() return mock.here and mock.here.room or "" end
 function GetInstanceLockTimeRemaining()
     local h = mock.here
     if not h then return 0, false, 0, 0 end
