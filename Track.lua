@@ -67,6 +67,8 @@ end
 
 -- Wipes today's note once the reset has passed, and sets the wake-up for the next one. Called before anything is
 -- noted, so a Real looted right after the reset isn't wiped with yesterday's.
+RP.SecondsToReset = SecondsToReset
+
 function RP.CheckReset()
     local c = RP.C
     if not c then return end
@@ -74,6 +76,7 @@ function RP.CheckReset()
     if c.resetAt and now >= c.resetAt then
         wipe(c.looted)
         wipe(c.marked)
+        wipe(c.ticked)
         c.resetAt = nil
         RP.Fire("RP_CHANGED")
     end
@@ -102,15 +105,19 @@ local function Note(boss, amount)
     c.looted[boss.id] = amount or boss.reals
     lastNote = GetTime()
     RP.Fire("RP_CHANGED")
+    RP.Fire("RP_NOTED", boss, amount or boss.reals) -- (Extra/Logic2.lua's recorder listens)
 end
 
--- Is this boss out of today's plans? Yes if Real+ saw it pay, if you skipped its dungeon (a click on its row), or if
--- Nova Instance Tracker's own note says it paid (Extra/Logic1.lua).
+-- Is this boss out of today's plans? Yes if Real+ saw it pay, if you ticked it or skipped its dungeon by hand, if
+-- the game's own instance records list it as killed today (Extra/Logic2.lua), or if Nova Instance Tracker's note
+-- says it paid (Extra/Logic1.lua).
 function RP.Paid(boss)
     local c = RP.C
     if not c then return false end
     if c.looted[boss.id] ~= nil then return true end
+    if c.ticked[boss.id] then return true end
     if c.marked[boss.dungeon.key] then return true end
+    if RP.GamePaid ~= nil and RP.GamePaid(boss) then return true end
     return RP.NovaPaid ~= nil and RP.NovaPaid(boss) or false
 end
 
@@ -124,23 +131,45 @@ function RP.Skip(d)
     RP.Fire("RP_CHANGED")
 end
 
--- every skipped dungeon comes back
-function RP.Unskip()
+-- (Update 8) Ticking: one boss you already did today, where Real+ could not see it. A second click takes the tick
+-- off again (and Real+'s own note for that boss with it). A boss that another record has as done (the game's own,
+-- Nova's) is not ours to undo.
+function RP.Tick(boss)
     local c = RP.C
-    if not c then return end
-    wipe(c.marked)
+    if not (c and boss) then return end
+    if c.ticked[boss.id] or c.looted[boss.id] ~= nil then
+        c.ticked[boss.id] = nil
+        c.looted[boss.id] = nil
+    elseif not RP.Paid(boss) then
+        c.ticked[boss.id] = true
+    end
     RP.Fire("RP_CHANGED")
 end
 
--- the skipped dungeons' names, in the order of Data.lua
-function RP.Skipped()
-    local out = {}
+-- everything set by hand today comes off: skipped dungeons and ticked bosses (what Real+ saw looted stays)
+function RP.ClearHand()
     local c = RP.C
-    if not c then return out end
+    if not c then return end
+    wipe(c.marked)
+    wipe(c.ticked)
+    RP.Fire("RP_CHANGED")
+end
+
+-- what is set by hand today, in the order of Data.lua: the skipped dungeons' names, and the ticked bosses' names
+function RP.Hand()
+    local skipped, ticked = {}, {}
+    local c = RP.C
+    if not c then return skipped, ticked end
     for _, d in ipairs(RP.DUNGEONS) do
-        if c.marked[d.key] then out[#out + 1] = d.name end
+        if c.marked[d.key] then
+            skipped[#skipped + 1] = d.name
+        else
+            for _, boss in ipairs(d.bosses) do
+                if c.ticked[boss.id] then ticked[#ticked + 1] = boss.name end
+            end
+        end
     end
-    return out
+    return skipped, ticked
 end
 
 -- Reals a dungeon can still pay today. quick: without its slow bosses (the Crates tab plans that way).

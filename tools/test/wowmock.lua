@@ -185,6 +185,29 @@ C_Timer = { After = function(sec, fn) mock.timers[#mock.timers + 1] = { at = moc
 C_DateAndTime = { GetSecondsUntilDailyReset = function() return mock.resetIn end }
 function GetQuestResetTime() return mock.resetIn end
 
+-- (Update 8) the game's own instance records and hidden quest flags
+mock.saved = {}   -- { { reset = seconds, locked = true, raid = false, bosses = { { name, killed }, ... } }, ... }
+mock.here = nil   -- the dungeon you stand in: { left = seconds, bosses = { { name, killed }, ... } }
+mock.flags = {}   -- quest id -> true
+function GetNumSavedInstances() return #mock.saved end
+function GetSavedInstanceInfo(i)
+    local s = mock.saved[i]
+    return "Instance " .. i, i, s.reset, 1, s.locked, false, 0, s.raid, 5, "Normal", #s.bosses, 0
+end
+function GetSavedInstanceEncounterInfo(i, e) local b = mock.saved[i].bosses[e] return b[1], nil, b[2] end
+function RequestRaidInfo() mock.asked = (mock.asked or 0) + 1 end
+function IsInInstance() return mock.here ~= nil end
+function GetInstanceLockTimeRemaining()
+    local h = mock.here
+    if not h then return 0, false, 0, 0 end
+    return h.left, false, #h.bosses, 0
+end
+function GetInstanceLockTimeRemainingEncounter(e) local b = mock.here.bosses[e] return b[1], nil, b[2] end
+C_QuestLog = {
+    GetAllCompletedQuestIDs = function() local t = {} for id in pairs(mock.flags) do t[#t + 1] = id end return t end,
+    IsQuestFlaggedCompleted = function(id) return mock.flags[id] == true end,
+}
+
 wipe = function(t) for k in pairs(t) do t[k] = nil end return t end
 tinsert = table.insert
 strsplit = function(sep, s)

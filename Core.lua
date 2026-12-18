@@ -92,6 +92,7 @@ local function InitDB()
     db.chars[key] = c
     c.looted = type(c.looted) == "table" and c.looted or {}
     c.marked = type(c.marked) == "table" and c.marked or {}
+    c.ticked = type(c.ticked) == "table" and c.ticked or {}
     c.tab = c.tab == "crates" and c.tab or "gear" -- (the Today tab is gone since Update 7)
     RP.DB, RP.C = db, c
 end
@@ -126,6 +127,10 @@ local function Debug()
     print("  Reals " .. tostring(RP.Reals and RP.Reals()) .. ", tab " .. tostring(c.tab) .. ", picked " .. tostring(c.pick)
         .. ", bosses noted today " .. paid)
     if RP.NovaStatus then print("  " .. RP.NovaStatus()) end
+    if RP.GameStatus then print("  " .. RP.GameStatus()) end
+    if RP.ProbeLines then
+        for _, line in ipairs(RP.ProbeLines(12)) do print("  " .. line) end
+    end
     local errors = RP.DB and RP.DB.errors or {}
     if #errors == 0 then print("  no errors noted") end
     for i, e in ipairs(errors) do print("  error " .. i .. ": " .. tostring(e)) end

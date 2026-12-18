@@ -2,8 +2,9 @@
 --   title bar: Real+, the Reals you hold, close
 --   Gear:   search an item, Reals held against its price, the dungeons to run today (most Reals first) and their total
 --   Crates: the dungeons to run and the crates you end the day with
---   (Update 7) Click a dungeon in either list to skip it today: the plan fills up from what is left, and "2 skipped"
---   beside the tabs brings them back. This replaced the Today tab.
+--   (Update 8) Click a dungeon in either list and the window shows its bosses: tick the ones you already did today
+--   (the plan counts the rest), or skip the whole dungeon from there. "3 by hand" beside the tabs lists what you
+--   set yourself and clears it. (Update 7 skipped the dungeon on the first click; before that this was the Today tab.)
 -- (Update 5) The window is as tall as what it shows (290 at most, as in the mock-up): no dead space under a short
 -- list, and a list longer than fits scrolls with the mouse wheel.
 -- It is built the first time it opens and only redraws while it is open.
@@ -27,7 +28,8 @@ local ORANGE = { 0.949, 0.573, 0.243 }
 local DARK  = { 0.106, 0.114, 0.133 }
 local WHITE = { 1, 1, 1 }
 
-local f, gear, crates, search, list
+local f, gear, crates, bosses, search, list
+local view -- the dungeon whose bosses are showing (nil: the tab's own list)
 local Refresh
 local Guard = RP.Guard
 
@@ -86,7 +88,7 @@ local function ShowTip(owner)
             GameTooltip:AddDoubleLine(boss.name, "+" .. boss.reals, 1, 1, 1, GREEN[1], GREEN[2], GREEN[3])
         end
     end
-    GameTooltip:AddLine("Click to skip it today", DIM[1], DIM[2], DIM[3])
+    GameTooltip:AddLine("Click to tick off bosses or skip it", DIM[1], DIM[2], DIM[3])
     GameTooltip:Show()
 end
 
@@ -94,8 +96,8 @@ local function HideTip()
     GameTooltip:Hide()
 end
 
--- a numbered line: "1  Scholomance            +11". Hover it for the bosses; click it to skip that dungeon today
--- (Update 7: the plan fills up from what is left); drag it and the window moves.
+-- a numbered line: "1  Scholomance            +11". Hover it for the bosses; click it to open them (Update 8);
+-- drag it and the window moves.
 local function Row(parent, height)
     local r = CreateFrame("Frame", nil, parent)
     r:SetHeight(height)
@@ -110,17 +112,15 @@ local function Row(parent, height)
     Fill(r, "HIGHLIGHT", 1, 1, 1, 0.08):SetAllPoints()
     r:EnableMouse(true)
     r:RegisterForDrag("LeftButton")
-    -- a press that turns into a drag moves the window and skips nothing
+    -- a press that turns into a drag moves the window and opens nothing
     r:SetScript("OnMouseDown", function(self) self.moved = false end)
     r:SetScript("OnDragStart", function(self) self.moved = true; f:StartMoving() end)
     r:SetScript("OnDragStop", function() f:GetScript("OnDragStop")(f) end)
     r:SetScript("OnMouseUp", Guard(function(self, button)
         if button ~= "LeftButton" or self.moved or not self.d or not self:IsShown() then return end
-        RP.Skip(self.d)
-        -- the row now holds the next dungeon (or is gone): the tooltip follows
-        if GameTooltip:IsOwned(self) then
-            if self:IsShown() then ShowTip(self) else HideTip() end
-        end
+        view = self.d
+        HideTip()
+        Refresh()
     end))
     r:SetScript("OnEnter", Guard(ShowTip))
     r:SetScript("OnLeave", HideTip)
@@ -448,6 +448,121 @@ local function RefreshCrates()
 end
 
 ---------------------------------------------------------------------------
+-- One dungeon's bosses (Update 8): tick the ones you already did today; or skip the dungeon; or go back
+---------------------------------------------------------------------------
+local BOSS_H, BOSS_TOP, BOSS_COL, BOSS_GAP = 20, 28, 180, 12
+
+-- a small text button: "Back", "Skip dungeon"
+local function Link(parent, label, width, justify)
+    local b = CreateFrame("Button", nil, parent)
+    b:SetSize(width, 18)
+    b.label = Text(b, 12, BLUE, justify)
+    b.label:SetPoint(justify)
+    b.label:SetText(label)
+    Fill(b, "HIGHLIGHT", 1, 1, 1, 0.10):SetAllPoints()
+    return b
+end
+
+local function BuildBosses()
+    bosses = CreateFrame("Frame", nil, f)
+    bosses:SetPoint("TOPLEFT", PAD, -TOP)
+    bosses:SetPoint("BOTTOMRIGHT", -PAD, BOTTOM)
+    bosses.title = Text(bosses, 15, GOLD)
+    bosses.title:SetPoint("TOPLEFT", 0, -1)
+    bosses.left = Text(bosses, 13, GREEN, "RIGHT")
+    bosses.left:SetPoint("TOPRIGHT", 0, -3)
+    local line = Fill(bosses, "ARTWORK", 1, 1, 1, 0.22)
+    line:SetHeight(1)
+    line:SetPoint("TOPLEFT", 0, -22)
+    line:SetPoint("TOPRIGHT", 0, -22)
+
+    local most = 0
+    for _, d in ipairs(RP.DUNGEONS) do most = math.max(most, #d.bosses) end
+    bosses.cells = {}
+    for i = 1, most do
+        local b = CreateFrame("Button", nil, bosses)
+        b:SetSize(BOSS_COL, BOSS_H - 1)
+        Fill(b, "HIGHLIGHT", 1, 1, 1, 0.10):SetAllPoints()
+        b.box = CreateFrame("Frame", nil, b)
+        b.box:SetSize(12, 12)
+        b.box:SetPoint("LEFT", 0, 0)
+        Border(b.box, 1, 1, 1, 0.45)
+        b.tick = Fill(b.box, "ARTWORK", GREEN[1], GREEN[2], GREEN[3], 1)
+        b.tick:SetPoint("TOPLEFT", 3, -3)
+        b.tick:SetPoint("BOTTOMRIGHT", -3, 3)
+        b.reals = Text(b, 12, GREEN, "RIGHT")
+        b.reals:SetPoint("RIGHT", 0, 0)
+        -- (the longest names, "Emperor Dagran Thaurissan", need nearly all of the column)
+        b.name = Text(b, 12, TEXT)
+        b.name:SetPoint("LEFT", 17, 0)
+        b.name:SetPoint("RIGHT", b.reals, "LEFT", -3, 0)
+        b:SetScript("OnClick", Guard(function(self)
+            if self.boss then RP.Tick(self.boss) end
+        end))
+        -- a slow boss says why when you point at it
+        b:SetScript("OnEnter", Guard(function(self)
+            if not (self.boss and self.boss.slow) then return end
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:AddLine(self.boss.name, ORANGE[1], ORANGE[2], ORANGE[3])
+            GameTooltip:AddLine(self.boss.slow, 1, 1, 1)
+            GameTooltip:Show()
+        end))
+        b:SetScript("OnLeave", HideTip)
+        bosses.cells[i] = b
+    end
+
+    bosses.back = Link(bosses, "Back", 40, "LEFT")
+    bosses.back:SetScript("OnClick", Guard(function()
+        view = nil
+        Refresh()
+    end))
+    bosses.skipAll = Link(bosses, "Skip dungeon", 90, "RIGHT")
+    bosses.skipAll:SetScript("OnClick", Guard(function()
+        local d = view
+        view = nil
+        if d then RP.Skip(d) else Refresh() end
+    end))
+    bosses.hint = Text(bosses, 12, GRAY, "CENTER")
+    bosses.hint:SetText("Tick what you already did today")
+end
+
+-- returns how tall the content is
+local function RefreshBosses()
+    local d = view
+    local n = #d.bosses
+    local rows = math.ceil(n / 2)
+    local left = RP.Left(d)
+    bosses.title:SetText(d.name)
+    bosses.left:SetText(left > 0 and ("+" .. left .. " left") or "done")
+    Color(bosses.left, left > 0 and GREEN or DIM)
+    for i, b in ipairs(bosses.cells) do
+        local boss = d.bosses[i]
+        b.boss = boss
+        if boss then
+            local col = i > rows and 1 or 0
+            local row = i - 1 - col * rows
+            b:ClearAllPoints()
+            b:SetPoint("TOPLEFT", col * (BOSS_COL + BOSS_GAP), -(BOSS_TOP + row * BOSS_H))
+            local done = RP.Paid(boss)
+            b.tick:SetShown(done)
+            b.name:SetText(boss.name)
+            b.reals:SetText(done and "done" or ("+" .. boss.reals))
+            Color(b.name, done and DIM or (boss.slow and ORANGE or TEXT))
+            Color(b.reals, done and DIM or (boss.slow and ORANGE or GREEN))
+        end
+        b:SetShown(boss ~= nil)
+    end
+    local y = BOSS_TOP + rows * BOSS_H + 8
+    bosses.back:ClearAllPoints()
+    bosses.back:SetPoint("TOPLEFT", 0, -y)
+    bosses.skipAll:ClearAllPoints()
+    bosses.skipAll:SetPoint("TOPRIGHT", 0, -y)
+    bosses.hint:ClearAllPoints()
+    bosses.hint:SetPoint("TOP", 0, -(y + 3))
+    return y + 18
+end
+
+---------------------------------------------------------------------------
 -- The frame
 ---------------------------------------------------------------------------
 local function Tab(label, x, key)
@@ -462,6 +577,7 @@ local function Tab(label, x, key)
     b.label:SetText(label)
     b:SetScript("OnClick", Guard(function()
         RP.C.tab = key
+        view = nil
         if search then
             search.typing = false
             CloseList()
@@ -562,35 +678,45 @@ local function Build()
     f.icon:SetPoint("RIGHT", f.count, "LEFT", -5, 0)
     f.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 
-    -- tabs; beside them what is left today (Gear), and "2 skipped" once a dungeon is skipped: click it and they
-    -- all come back
+    -- tabs; beside them what is left today (Gear), and "3 by hand" once you skipped a dungeon or ticked a boss:
+    -- hover it for which, click it and they all come off
     f.tabGear = Tab("Gear", PAD, "gear")
     f.tabCrates = Tab("Crates", PAD + 72 + 6, "crates")
     f.tally = Text(f, 12, SOFT, "RIGHT")
     f.tally:SetPoint("RIGHT", f, "TOPRIGHT", -PAD, -58)
     f.skip = CreateFrame("Button", nil, f)
-    f.skip:SetSize(70, 18)
+    f.skip:SetSize(76, 18)
     f.skip.label = Text(f.skip, 12, BLUE, "RIGHT")
     f.skip.label:SetPoint("RIGHT")
     Fill(f.skip, "HIGHLIGHT", 1, 1, 1, 0.10):SetAllPoints()
     f.skip:SetScript("OnClick", Guard(function()
         HideTip()
-        RP.Unskip()
+        RP.ClearHand()
     end))
     f.skip:SetScript("OnEnter", Guard(function(self)
+        local skipped, ticked = RP.Hand()
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:AddLine("Skipped today", GOLD[1], GOLD[2], GOLD[3])
-        for _, name in ipairs(RP.Skipped()) do GameTooltip:AddLine(name, 1, 1, 1) end
-        GameTooltip:AddLine("Click to bring them back", DIM[1], DIM[2], DIM[3])
+        GameTooltip:AddLine("Set by hand today", GOLD[1], GOLD[2], GOLD[3])
+        for _, name in ipairs(skipped) do GameTooltip:AddDoubleLine(name, "skipped", 1, 1, 1, 0.6, 0.6, 0.6) end
+        for i, name in ipairs(ticked) do
+            if i > 12 then
+                GameTooltip:AddLine("and " .. (#ticked - 12) .. " more bosses", 0.6, 0.6, 0.6)
+                break
+            end
+            GameTooltip:AddDoubleLine(name, "ticked", 1, 1, 1, 0.6, 0.6, 0.6)
+        end
+        GameTooltip:AddLine("Click to clear them all", DIM[1], DIM[2], DIM[3])
         GameTooltip:Show()
     end))
     f.skip:SetScript("OnLeave", HideTip)
 
     BuildGear()
     BuildCrates()
+    BuildBosses()
 
     f:SetScript("OnShow", Guard(function() RP.CheckReset(); Refresh() end))
     f:SetScript("OnHide", Guard(function()
+        view = nil
         if search then
             search.typing = false
             list.closing = nil
@@ -607,17 +733,19 @@ Refresh = function()
     local tab = RP.C.tab
     f.tabGear.Set(tab == "gear")
     f.tabCrates.Set(tab == "crates")
-    gear:SetShown(tab == "gear")
-    crates:SetShown(tab == "crates")
+    gear:SetShown(tab == "gear" and not view)
+    crates:SetShown(tab == "crates" and not view)
+    bosses:SetShown(view ~= nil)
     f.tally:SetShown(tab ~= "crates")
     if tab ~= "crates" then
         local left, total = RP.Tally()
         f.tally:SetText(Hex(GREEN) .. left .. "|r of " .. total .. " left today")
     end
-    local skipped = #RP.Skipped()
-    f.skip:SetShown(skipped > 0)
-    if skipped > 0 then
-        f.skip.label:SetText(skipped .. " skipped")
+    local skipped, ticked = RP.Hand()
+    local hand = #skipped + #ticked
+    f.skip:SetShown(hand > 0)
+    if hand > 0 then
+        f.skip.label:SetText(hand .. " by hand")
         f.skip:ClearAllPoints()
         if tab == "crates" then
             f.skip:SetPoint("RIGHT", f, "TOPRIGHT", -PAD, -58)
@@ -626,7 +754,7 @@ Refresh = function()
         end
     end
     local tall
-    if tab == "gear" then tall = RefreshGear() else tall = RefreshCrates() end
+    if view then tall = RefreshBosses() elseif tab == "gear" then tall = RefreshGear() else tall = RefreshCrates() end
     f:SetHeight(math.min(H, TOP + tall + BOTTOM))
 end
 

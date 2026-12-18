@@ -281,11 +281,15 @@ click('Gear')
 drop = f.GetScript(f, 'OnDragStop'); drop(f)
 check('dragging it keeps it by its top left corner', ev('RP.C.pos.x') == 321 and ev('RP.C.pos.y') == 654)
 
-# --- (Update 7) no Today tab: click a dungeon's row to skip it today, and the plan fills up from what is left
+# --- (Update 8) no Today tab: click a dungeon's row for its bosses; tick the ones done; skip the dungeon from there
 check('the Today tab is gone', not click('Today') and 'Today' not in texts(), texts())
 lua.execute('RP.C.pick = "Cutthroat\'s Signet"; RP.Fire("RP_CHANGED")')
 planned = lambda cost: [ev('RP.GearPlan(%d).rows[%d].name' % (cost, i)) for i in range(1, ev('#RP.GearPlan(%d).rows' % cost) + 1)]
 tiplines = lambda: [l.left for l in lua.eval('GameTooltip.__lines').values()]
+bcell = lua.eval("""function(name) for _, o in ipairs(mock.objects) do
+    if o.__kind == "Button" and o.boss and o.boss.name == name and mock.visible(o) then return o end end end""")
+labelled = lua.eval("""function(text) for _, o in ipairs(mock.objects) do
+    if o.__kind == "Button" and o.label and o.label.__text == text and mock.visible(o) then return o end end end""")
 
 
 def press(r, button='LeftButton', drag=False):
@@ -297,37 +301,115 @@ def press(r, button='LeftButton', drag=False):
 
 
 check('Ring (33 to go): three runs, Blackrock Depths among them', planned(75) == ['Scholomance', 'Blackrock Depths', 'Lower Blackrock Spire']
-      and has('Ring today in 3 runs') and '+34' in texts() and not has('skipped'), texts())
+      and has('Ring today in 3 runs') and '+34' in texts() and not has('by hand'), texts())
 r = row('Blackrock Depths')
 r.GetScript(r, 'OnEnter')(r)
-check('hover says what a click does', tiplines()[0] == 'Blackrock Depths' and tiplines()[-1] == 'Click to skip it today', tiplines())
+check('hover says what a click does', tiplines()[0] == 'Blackrock Depths' and tiplines()[-1] == 'Click to tick off bosses or skip it', tiplines())
 press(r, drag=True)
-check('dragging a row moves the window and skips nothing', planned(75)[1] == 'Blackrock Depths' and not has('skipped'), texts())
+check('dragging a row moves the window and opens nothing', has('Ring today in 3 runs') and not has('Skip dungeon'), texts())
 press(r, 'RightButton')
-check('a right click skips nothing', planned(75)[1] == 'Blackrock Depths' and not has('skipped'), texts())
+check('a right click opens nothing', has('Ring today in 3 runs') and not has('Skip dungeon'), texts())
 press(r)
-check('a click skips it and the plan fills up from what is left',
-      planned(75) == ['Scholomance', 'Lower Blackrock Spire', 'Stratholme (Living)', 'Stratholme (Undead)']
-      and has('Ring today in 4 runs') and '+38' in texts() and row('Blackrock Depths') is None and ev('RP.C.marked.brd') is True, texts())
-check('the window says one is skipped, and the day is 11 smaller', '1 skipped' in texts() and has('76|r of 87 left today'), texts())
-check('the tooltip follows to the dungeon now on that row', tiplines()[0] == 'Lower Blackrock Spire', tiplines())
-lua.execute('RP.C.looted[10506] = 1; RP.Fire("RP_CHANGED")')  # Kirtonos, to see that bringing dungeons back keeps the loot note
+check('a click shows that dungeon\'s bosses in place of the list', 'Blackrock Depths' in texts() and '+11 left' in texts()
+      and has('Tick what you already did today') and 'Back' in texts() and 'Skip dungeon' in texts()
+      and not has('Ring today') and 'Scholomance' not in texts() and bcell('Emperor Dagran Thaurissan').reals.__text == '+2', texts())
+check('the boss view is as tall as its ten bosses', f.__h == 78 + (28 + 5 * 20 + 8 + 18) + 12, f.__h)
+check('nothing is skipped by opening it', ev('next(RP.C.marked)') is None and ev('next(RP.C.ticked)') is None)
+inc = bcell('Lord Incendius')
+inc.GetScript(inc, 'OnEnter')(inc)
+check('a slow boss says why when pointed at', tiplines() == ['Lord Incendius', 'far off the Emperor route'], tiplines())
+c = bcell('Fineous Darkvire')
+c.Click(c)
+check('a click ticks one boss', c.reals.__text == 'done' and '+10 left' in texts() and ev('RP.C.ticked[9056]') is True
+      and '1 by hand' in texts() and has('86|r of 87 left today'), texts())
+c.Click(c)
+check('a second click takes the tick off', c.reals.__text == '+1' and '+11 left' in texts() and ev('RP.C.ticked[9056]') is None
+      and not has('by hand'), texts())
+c.Click(c)
+m = bcell('Magmus'); m.Click(m)
+check('Back returns to the plan, which counts what is left of that dungeon', click('Back')
+      and planned(75) == ['Scholomance', 'Lower Blackrock Spire', 'Blackrock Depths', 'Stratholme (Living)']
+      and has('Ring today in 4 runs') and '+40' in texts() and row('Blackrock Depths').reals.__text == '+9' and '2 by hand' in texts(), texts())
+hb = labelled('2 by hand')
+hb.GetScript(hb, 'OnEnter')(hb)
+check('hovering "2 by hand" names them', tiplines() == ['Set by hand today', 'Fineous Darkvire', 'Magmus', 'Click to clear them all'], tiplines())
+press(row('Blackrock Depths'))
+check('Skip dungeon takes the whole dungeon out', click('Skip dungeon') and ev('RP.C.marked.brd') is True
+      and planned(75) == ['Scholomance', 'Lower Blackrock Spire', 'Stratholme (Living)', 'Stratholme (Undead)']
+      and has('Ring today in 4 runs') and '+38' in texts() and row('Blackrock Depths') is None and '1 by hand' in texts(), texts())
+hb = labelled('1 by hand')
+hb.GetScript(hb, 'OnEnter')(hb)
+check('a skipped dungeon is listed once, not boss by boss', tiplines() == ['Set by hand today', 'Blackrock Depths', 'Click to clear them all'], tiplines())
 click('Crates')
-check('Crates shows the skip too', '1 skipped' in texts() and ev('#RP.CratePlan().rows') == 7, texts())
+check('Crates shows it too', '1 by hand' in texts() and ev('#RP.CratePlan().rows') == 7, texts())
 press(row('Scholomance'))
-check('Crates: a click skips there as well', ev('#RP.CratePlan().rows') == 6 and ev('RP.CratePlan().gain') == 38
-      and row('Scholomance') is None and '2 skipped' in texts(), texts())
+check('Crates: a click opens the bosses there as well, and thirteen of them fit', '+13 left' in texts()
+      and f.__h == 78 + (28 + 7 * 20 + 8 + 18) + 12 <= 290 and bcell('Darkmaster Gandling') is not None, (f.__h, texts()))
+j = bcell('Jandice Barov'); j.Click(j)
+lua.execute('RP.C.looted[11622] = 1; RP.Fire("RP_CHANGED")')  # Rattlegore: a Real that Real+ saw looted
+check('a looted boss shows as done beside a ticked one', bcell('Rattlegore').reals.__text == 'done' and '+11 left' in texts(), texts())
+check('clicking a tab leaves the boss view', click('Crates') and has('crates today') and not has('Skip dungeon')
+      and row('Scholomance').reals.__text == '+10', texts())
+press(row('Scholomance'))
+G.RealPlus_Toggle(); G.RealPlus_Toggle()
+check('closing the window leaves the boss view too', has('crates today') and not has('Skip dungeon'), texts())
 click('Gear')
-check('a dungeon skipped on Crates is out of the Gear plan too', 'Scholomance' not in planned(75) and 'Blackrock Depths' not in planned(75), planned(75))
-sk = lua.eval("""(function() for _, o in ipairs(mock.objects) do
-    if o.__kind == "Button" and o.label and o.label.__text == "2 skipped" and mock.visible(o) then return o end end end)()""")
-sk.GetScript(sk, 'OnEnter')(sk)
-check('hovering "2 skipped" names them', tiplines() == ['Skipped today', 'Scholomance', 'Blackrock Depths', 'Click to bring them back'], tiplines())
-check('clicking it brings them all back', click('2 skipped') and ev('next(RP.C.marked)') is None and not has('skipped')
-      and planned(75) == ['Scholomance', 'Blackrock Depths', 'Lower Blackrock Spire'] and has('86|r of 87 left today'), texts())
-check('bringing dungeons back keeps what was looted', ev('RP.C.looted[10506]') == 1)
+check('clearing "by hand" takes off skips and ticks, and keeps what was looted', click('2 by hand')
+      and ev('next(RP.C.marked)') is None and ev('next(RP.C.ticked)') is None and ev('RP.C.looted[11622]') == 1
+      and not has('by hand') and has('86|r of 87 left today'), texts())
+press(row('Scholomance'))
+rt = bcell('Rattlegore'); rt.Click(rt)
+check('a boss Real+ noted by itself can be unticked as well', ev('RP.C.looted[11622]') is None and rt.reals.__text == '+1' and '+13 left' in texts(), texts())
+click('Back')
+check('no errors after ticking and skipping', not errors(), errors())
+
+# --- (Update 8) the game's own instance records
+check('nothing listed by the game: nothing borrowed', left('scholo') == 13
+      and ev('RP.GameStatus()') == "Game's own records: dungeon locks ending today 0, bosses listed in this dungeon 0, bosses it counts as done 0", ev('RP.GameStatus()'))
+lua.execute('''mock.saved = {
+    { reset = 3000, locked = true, raid = false, bosses = { { "Kirtonos the Herald", true }, { "Jandice Barov", true }, { "Rattlegore", false } } },
+    { reset = 3000, locked = true, raid = true, bosses = { { "Baron Rivendare", true } } },          -- a raid lock: not ours
+    { reset = 86400 * 3, locked = true, raid = false, bosses = { { "Timmy the Cruel", true } } },    -- runs past today: says nothing
+    { reset = "soon", locked = true, raid = false, bosses = { { "Vectus", true } } },                -- nonsense: ignored
+}''')
+mock.fire('UPDATE_INSTANCE_INFO')
+check('bosses the game lists as killed in a lock ending today are done', left('scholo') == 11 and left('stratlive') == 8 and left('stratdead') == 7
+      and has('85|r of 87 left today')
+      and ev('RP.GameStatus()') == "Game's own records: dungeon locks ending today 1, bosses listed in this dungeon 0, bosses it counts as done 2", ev('RP.GameStatus()'))
+lua.execute('RP.Tick(RP.BY_NPC[10506])')
+check('a boss the game has as done cannot be unticked by hand', left('scholo') == 11 and ev('next(RP.C.ticked)') is None)
+lua.execute('mock.here = { left = 2000, bosses = { { "Highlord Omokk", true }, { "War Master Voone", false }, { "Somebody Else", true } } }')
+asked = mock.asked or 0
+mock.fire('PLAYER_ENTERING_WORLD')
+check('the lock of the dungeon you are standing in counts too', left('lbrs') == 9 and (mock.asked or 0) == asked + 1
+      and ev('RP.GameStatus()') == "Game's own records: dungeon locks ending today 1, bosses listed in this dungeon 3, bosses it counts as done 3", ev('RP.GameStatus()'))
+lua.execute('mock.saved = {}; mock.here = nil')
+mock.fire('UPDATE_INSTANCE_INFO')
+check('when the game stops listing them they count again', left('scholo') == 13 and left('lbrs') == 10 and has('87|r of 87 left today') and not errors(), errors())
+
+# --- (Update 8) the recorder: which hidden flags turn on when a Real lands
+mock.run(5)  # let the recorder finish with the Reals looted further up
+lua.execute('RP.DB.probe = {}')
+check('recorder: nothing yet', ev('RP.ProbeLines(12)[1]').startswith('Recorder: nothing yet'))
+lua.execute('mock.flags = { [100] = true, [200] = true }')
+mock.fire('PLAYER_ENTERING_WORLD')
+mock.loot = lua.eval('{ { real = true, amount = 1, npc = 10433 } }')  # Marduk Blackpool
+mock.fire('LOOT_READY')
+mock.fire('LOOT_SLOT_CLEARED', 1)
+lua.execute('mock.flags[91234] = true')
+mock.run(3)
+check('recorder: the flag that turned on with the Real is written down', ev('RP.DB.probe[10433].flags[1]') == 91234 and ev('#RP.DB.probe[10433].flags') == 1
+      and ev('RP.ProbeLines(12)[1]') == 'Recorder: Marduk Blackpool (10433): 91234+', ev('RP.ProbeLines(12)[1]'))
+lua.execute('mock.flags[91234] = nil')
+check('recorder: and shown as off once the game clears it', ev('RP.ProbeLines(12)[1]') == 'Recorder: Marduk Blackpool (10433): 91234-', ev('RP.ProbeLines(12)[1]'))
+mock.loot = lua.eval('{ { real = true, amount = 1, npc = 10432 } }')  # Vectus, and no flag changes
+mock.fire('LOOT_READY')
+mock.fire('LOOT_SLOT_CLEARED', 1)
+mock.run(3)
+check('recorder: a Real with no flag change says so', ev('RP.ProbeLines(12)[1]') == 'Recorder: Vectus (10432): no flag changed', ev('RP.ProbeLines(12)[1]'))
+mock.loot = lua.eval('{}')
 lua.execute('RP.C.looted = {}; RP.C.pick = "Weakness Analyzer"; RP.Fire("RP_CHANGED")')
-check('no errors after skipping', not errors(), errors())
+check('no errors after the records and the recorder', not errors(), errors())
 
 # --- (Update 4) Nova Instance Tracker's own note counts too
 check('without Nova: nothing borrowed', ev('RP.NovaStatus()').startswith('Nova Instance Tracker: not found'))
@@ -351,13 +433,14 @@ click('Gear')
 
 # --- the daily reset
 lua.execute('RP.C.looted = {}; RP.C.looted[10506] = 1; RP.C.marked.brd = true; RP.Fire("RP_CHANGED")')
-check('before the reset: one skipped', '1 skipped' in texts(), texts())
+lua.execute('RP.C.ticked[10503] = true; RP.Fire("RP_CHANGED")')
+check('before the reset: two things set by hand', '2 by hand' in texts(), texts())
 mock.resetIn = 100
 lua.execute('RP.CheckReset()')
 mock.resetIn = 86400
 mock.run(110)
-check('the daily reset wipes the note and the skips', ev('next(RP.C.looted)') is None and ev('next(RP.C.marked)') is None
-      and not has('skipped') and has('87|r of 87 left today'), texts())
+check('the daily reset wipes the note, the skips and the ticks', ev('next(RP.C.looted)') is None and ev('next(RP.C.marked)') is None
+      and ev('next(RP.C.ticked)') is None and not has('by hand') and has('87|r of 87 left today'), texts())
 
 # --- Pix
 mock.merchant = lua.eval('{ { name = "Cutthroat\'s Signet", cost = 80 }, { name = "Recipe: Flask of the Titans", cost = 50 }, { name = "Damaged Undermine Supply Crate", cost = 5 } }')

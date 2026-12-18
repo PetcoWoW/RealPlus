@@ -8,8 +8,8 @@ dungeons to run.
   or how far short today leaves you.
 - **Crates:** the dungeons worth running today and how many crates you end the day with. Bosses that cost far more
   time than their one Real (a summon, keys, a chase) are left out of these sums.
-- **Skip a dungeon:** click any dungeon in either list to leave it out today (already ran it, or just don't want
-  to). The plan fills up from what is left. "2 skipped" beside the tabs brings them all back.
+- **Click a dungeon** in either list for its bosses. Tick the ones you already did today and the plan counts the
+  rest; or skip the whole dungeon from there. "3 by hand" beside the tabs lists what you set yourself and clears it.
 - Hover any dungeon for its bosses; the slow ones are orange, with a few words on why.
 
 Open it with the minimap button or `/realplus`. Escape closes it. Drag it anywhere; it remembers.
@@ -24,7 +24,12 @@ per character, and wipes it at the daily reset:
 
 - If Nova Instance Tracker is installed, Real+ reads its note of looted bosses too, so runs from before Real+
   was installed still count.
-- Anything it still missed, you skip with a click.
+- Where the game itself lists a dungeon's bosses as killed today (its saved-instances list, or the lock of the
+  dungeon you are standing in), Real+ counts those too.
+- Anything it still missed, you tick by hand.
+
+`/realplus debug` prints what each of these found. It also lists, per boss, which of the game's hidden "done today"
+flags turned on when its Real landed: if Reals have such flags, a later version can read the whole day from them.
 
 ## Which dungeons it lists
 
