@@ -76,6 +76,7 @@ function m:GetHeight() return self.__h end
 function m:GetCenter() return 0, 0 end
 function m:GetLeft() return 321 end
 function m:GetTop() return 654 end
+function m:GetRight() if self == UIParent then return mock.screen or 1920 end return 321 + self.__w end
 function m:GetEffectiveScale() return 1 end
 function m:GetFrameLevel() return self.__level or 1 end
 function m:SetFrameLevel(n) self.__level = n end
@@ -197,6 +198,12 @@ end
 function GetSavedInstanceEncounterInfo(i, e) local b = mock.saved[i].bosses[e] return b[1], nil, b[2] end
 function RequestRaidInfo() mock.asked = (mock.asked or 0) + 1 end
 function IsInInstance() return mock.here ~= nil end
+function GetInstanceInfo()
+    local h = mock.here
+    if not h then return "Eastern Kingdoms", "none", 0, "", 0, 0, false, 0 end
+    return h.name, "party", 1, "Normal", 5, 0, false, h.id
+end
+function GetRealZoneText() return mock.here and mock.here.name or "Stranglethorn Vale" end
 function GetInstanceLockTimeRemaining()
     local h = mock.here
     if not h then return 0, false, 0, 0 end

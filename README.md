@@ -8,8 +8,11 @@ dungeons to run.
   or how far short today leaves you.
 - **Crates:** the dungeons worth running today and how many crates you end the day with. Bosses that cost far more
   time than their one Real (a summon, keys, a chase) are left out of these sums.
-- **Click a dungeon** in either list for its bosses. Tick the ones you already did today and the plan counts the
-  rest; or skip the whole dungeon from there. "3 by hand" beside the tabs lists what you set yourself and clears it.
+- **Nothing vanishes from a list.** Under the numbered runs come the dungeons the item doesn't need (grey), the ones
+  done today and the ones you skipped (dim, saying so). The dungeon you are standing in is on top, in gold.
+- **Click a dungeon** and its bosses open in a panel beside the window. Tick the ones you already did today and the
+  plan counts the rest; "Skip today" takes the whole dungeon out and "Bring back" returns it. Click the dungeon
+  again, or the x, to close the panel. "2 skipped" beside the tabs brings every skipped dungeon back at once.
 - Hover any dungeon for its bosses; the slow ones are orange, with a few words on why.
 
 Open it with the minimap button or `/realplus`. Escape closes it. Drag it anywhere; it remembers.

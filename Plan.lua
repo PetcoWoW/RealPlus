@@ -5,17 +5,24 @@
 --           (Update 6) Slow bosses (Data.lua) are left out of these sums: a crate run skips them.
 local ADDON, RP = ...
 
--- The dungeons that still pay today, the one paying most first (on a tie the fast one, then by name).
--- quick: fast dungeons only, counted without their slow bosses.
+-- the dungeons you are standing in (Extra/UI1.lua)
+local function Here()
+    return RP.Here and RP.Here() or {}
+end
+
+-- The dungeons that still pay today: the one you are standing in first (Update 10), then the one paying most
+-- (on a tie the fast one, then by name).
+-- quick: fast dungeons only (and the one you are in), counted without their slow bosses.
 local function Paying(quick)
-    local list = {}
+    local list, here = {}, Here()
     for _, d in ipairs(RP.DUNGEONS) do
-        if d.fast or not quick then
+        if d.fast or not quick or here[d] then
             local left = RP.Left(d, quick)
             if left > 0 then list[#list + 1] = { d = d, left = left } end
         end
     end
     table.sort(list, function(a, b)
+        if (here[a.d] or false) ~= (here[b.d] or false) then return here[a.d] or false end
         if a.left ~= b.left then return a.left > b.left end
         if (a.d.fast or false) ~= (b.d.fast or false) then return a.d.fast or false end
         return a.d.name < b.d.name
@@ -202,4 +209,40 @@ function RP.CratePlan()
     end
     plan.crates = math.floor((have + plan.gain) / RP.CRATE_COST)
     return plan
+end
+
+-- (Update 10) Every line of a tab's list, in order, so that nothing just vanishes:
+--   { d, name, kind, reals, n, here }
+--   kind "plan": a run the answer counts (n is its number); "more": still pays, not needed; "done": nothing left
+--   there today; "skipped": taken out by hand. The dungeon you stand in leads even when it is not a run.
+-- Crates lists the fast dungeons only (and where you are). Also returns the plan itself (its sums).
+function RP.Rows(tab, cost)
+    local c = RP.C
+    local quick = tab == "crates"
+    local plan = quick and RP.CratePlan() or RP.GearPlan(cost or 0)
+    local rows, used, here = {}, {}, Here()
+    if not c or (not quick and plan.need == 0) then return rows, plan end
+    local function add(d, kind, reals, n)
+        rows[#rows + 1] = { d = d, name = d.name, kind = kind, reals = reals, n = n, here = here[d] == true }
+        used[d] = true
+    end
+    local planned = {}
+    for _, r in ipairs(plan.rows) do planned[r.d] = true end
+    for _, d in ipairs(RP.DUNGEONS) do
+        if here[d] and not planned[d] and not c.marked[d.key] then
+            local left = RP.Left(d, quick)
+            add(d, left > 0 and "more" or "done", left)
+        end
+    end
+    for i, r in ipairs(plan.rows) do add(r.d, "plan", r.reals, i) end
+    for _, e in ipairs(Paying(quick)) do
+        if not used[e.d] then add(e.d, "more", e.left) end
+    end
+    for _, d in ipairs(RP.DUNGEONS) do
+        if not used[d] and (d.fast or not quick) and not c.marked[d.key] and RP.Left(d, quick) == 0 then add(d, "done", 0) end
+    end
+    for _, d in ipairs(RP.DUNGEONS) do
+        if not used[d] and (d.fast or not quick) and c.marked[d.key] then add(d, "skipped", 0) end
+    end
+    return rows, plan
 end
