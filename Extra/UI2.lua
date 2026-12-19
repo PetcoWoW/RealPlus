@@ -102,6 +102,17 @@ function RP.JournalStatus()
     return "Dungeon Journal: " .. status
 end
 
+-- the ids of the bosses the journal has as looted today and Real+ has no note of, lowest first
+function RP.JournalOnly()
+    local out = {}
+    local looted = RP.C and RP.C.looted or {}
+    for id in pairs(seen) do
+        if looted[id] == nil then out[#out + 1] = id end
+    end
+    table.sort(out)
+    return out
+end
+
 -- look again right away when something just happened
 local function Stale() seenAt = nil end
 RP.On("RP_LOGIN", Stale)

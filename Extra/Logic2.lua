@@ -225,7 +225,26 @@ end
 -- would teach a wrong flag for good. Such a pair is simply learned another day. (Whether a boss paying two or three
 -- Reals carries more than one flag is not known yet; if so it shows under "Recorder:" in /realplus debug.)
 ---------------------------------------------------------------------------
-local BLOCK_FROM, BLOCK_TO = 83900, 84400
+--
+-- (Update 15) Jay's third recording (Dec 18, after Lower Blackrock Spire and Shaper's Terrace):
+--   * Lower Blackrock Spire is 83947-83954: Omokk, Vosh'gajin (not killed, and the one flag that stayed off),
+--     Voone, Smolderweb, Urok, Gizrul, Halycon, Wyrmthalak. Wyrmthalak pays three Reals and has one flag, so it
+--     is one flag per boss however much it pays.
+--   * The dungeons new in WoW Forever have their flags in another block: Shaper's Terrace is 96198-96203,
+--     Titanosaur, Izha'Rel and Tor'Rel, Venomridge, Thunderhoof, Direhorn Matriarch, Nanaya. Six flags for the six
+--     bosses Real+ lists, none in between for the four raptors.
+--   * Other flags turn on with those bosses too (100486-100489), far outside both blocks; they are left alone.
+--   * Counting every flag that was on in the first block (34, without Pix's quest) plus Shaper's six gives 40,
+--     and Dungeon Journal had exactly 40 bosses as looted that day: every flag on was a boss that had paid.
+local BLOCKS = { { 83900, 84400 }, { 96000, 96500 } }
+
+local function InBlock(flag)
+    if type(flag) ~= "number" then return false end
+    for _, b in ipairs(BLOCKS) do
+        if flag >= b[1] and flag <= b[2] then return true end
+    end
+    return false
+end
 
 local function FlagOn(flag)
     if not (C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted) then return false end
@@ -245,7 +264,7 @@ function RP.LearnFlag(boss, all)
     if not flags then return end
     local new = {}
     for _, flag in ipairs(all) do
-        if type(flag) == "number" and flag >= BLOCK_FROM and flag <= BLOCK_TO then new[#new + 1] = flag end
+        if InBlock(flag) then new[#new + 1] = flag end
     end
     if #new ~= 1 then return end
     local flag, e = new[1], flags[boss.id]
@@ -282,9 +301,16 @@ local function Seed()
     if not (flags and type(probe) == "table" and left) then return end
     local now = RP.Time()
     for id, p in pairs(probe) do
-        if not flags[id] and type(p) == "table" and type(p.flags) == "table" and #p.flags == 1 and type(p.at) == "number"
-            and p.at > now + left - 86400 and FlagOn(p.flags[1]) then
-            flags[id] = { flag = p.flags[1], on = p.at, reset = now + left, char = RP.KEY }
+        if not flags[id] and type(p) == "table" and type(p.flags) == "table" and type(p.at) == "number"
+            and p.at > now + left - 86400 then
+            -- exactly one of its flags inside the blocks, as when learning live
+            local mine, count = nil, 0
+            for _, flag in ipairs(p.flags) do
+                if InBlock(flag) then mine, count = flag, count + 1 end
+            end
+            if count == 1 and FlagOn(mine) then
+                flags[id] = { flag = mine, on = p.at, reset = now + left, char = RP.KEY }
+            end
         end
     end
 end
@@ -336,20 +362,28 @@ function RP.FlagLines()
             line = {}
         end
     end
-    -- the flags that are on, runs written short: "83971-83983"
-    local on, from, to = {}, nil, nil
-    for flag = BLOCK_FROM, BLOCK_TO + 1 do
-        if flag <= BLOCK_TO and FlagOn(flag) then
-            from, to = from or flag, flag
-        elseif from then
-            on[#on + 1] = from == to and tostring(from) or (from .. "-" .. to)
-            from, to = nil, nil
+    -- the flags that are on in each block, runs written short: "83971-83983"
+    for _, b in ipairs(BLOCKS) do
+        local on, from, to = {}, nil, nil
+        for flag = b[1], b[2] + 1 do
+            if flag <= b[2] and FlagOn(flag) then
+                from, to = from or flag, flag
+            elseif from then
+                on[#on + 1] = from == to and tostring(from) or (from .. "-" .. to)
+                from, to = nil, nil
+            end
         end
+        out[#out + 1] = "Flags on now, " .. b[1] .. " to " .. b[2] .. ": " .. (#on > 0 and table.concat(on, " ") or "none")
     end
-    out[#out + 1] = "Flags on now, " .. BLOCK_FROM .. " to " .. BLOCK_TO .. ": " .. (#on > 0 and table.concat(on, " ") or "none")
     local looted = {}
     for id in pairs(RP.C and RP.C.looted or {}) do looted[#looted + 1] = id end
     table.sort(looted)
     out[#out + 1] = "Looted today (boss ids): " .. (#looted > 0 and table.concat(looted, " ") or "none")
+    -- the bosses only Dungeon Journal has today (killed before Real+ was installed, or while it was off): with the
+    -- flags above they show which flag is whose
+    if RP.JournalOnly then
+        local only = RP.JournalOnly()
+        if #only > 0 then out[#out + 1] = "Only Dungeon Journal has (boss ids): " .. table.concat(only, " ") end
+    end
     return out
 end

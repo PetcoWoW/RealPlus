@@ -487,8 +487,8 @@ check('an untrusted flag marks nothing by itself', ev('RP.FlagPaid(RP.BY_NPC[116
 lines = [l for l in lua.eval('RP.FlagLines()').values()]
 check('debug lists what is learned, the flags on in the block, and the bosses looted',
       lines[0] == 'Flags learned: 3 (0 trusted)' and lines[1] == '  10503=83961? 10505=83990? 11622=83973?'
-      and lines[2] == 'Flags on now, 83900 to 84400: 83934 83961 83973 83990'
-      and lines[3] == 'Looted today (boss ids): 10432 10433 10503 10505 11622', lines)
+      and lines[2] == 'Flags on now, 83900 to 84400: 83934 83961 83973 83990' and lines[3] == 'Flags on now, 96000 to 96500: none'
+      and lines[4] == 'Looted today (boss ids): 10432 10433 10503 10505 11622' and len(lines) == 5, lines)
 # the reset passes: the game clears the daily flags; 83990 stays on; Marduk's was learned for a reset already gone
 lua.execute('mock.flags[83973] = nil; mock.flags[83961] = nil; mock.flags[91234] = nil')
 saved = lua.eval('mock.flags')
@@ -525,18 +525,24 @@ probe = [l for l in lua.eval('RP.ProbeLines(12)').values()]
 check('several flags of the block at once teach nothing, and debug shows them', ev('RP.DB.flags[9568]') is None
       and 'Recorder: Overlord Wyrmthalak (9568): 83950+ 83951+ 83952+' in probe, probe)
 lua.execute('for flag = 83950, 83952 do mock.flags[flag] = nil end RP.C.looted[9568] = nil')
+# (Update 15) the dungeons new in WoW Forever have their flags in a second block; other flags turn on beside them
+loot(253201, 96198, 100487, 100488)      # Titanosaur, as Jay's recording had it
+check('a flag of the second block is learned, the ones far outside both are left alone', flagof(253201) == (96198, None), flagof(253201))
+check('debug lists the second block too', lua.eval('RP.FlagLines()')[4] == 'Flags on now, 96000 to 96500: 96198', lua.eval('RP.FlagLines()')[4])
+lua.execute('RP.DB.flags[253201] = nil; RP.C.looted[253201] = nil; mock.flags[96198] = nil; mock.flags[100487] = nil; mock.flags[100488] = nil')
 # another character: a flag learned there is not judged here, a trusted one is used here
 lua.execute('RP.DB.flags[10506] = { flag = 83960, on = mock.now - 90000, reset = mock.now - 3000, char = "Other-Forever" }')
 mock.fire('PLAYER_ENTERING_WORLD')
 mock.run(6)
 check('a flag learned on another character is left for that character to judge', flagof(10506) == (83960, None), flagof(10506))
-lua.execute('RP.DB.flags = {}; RP.DB.probe = { [11622] = { name = "Rattlegore", flags = { 83973 }, at = mock.now - 600 }, [10508] = { name = "Ras Frostwhisper", flags = { 83975 }, at = mock.now - 600 } }')
+lua.execute('mock.flags[96203] = true; RP.DB.flags = {}; RP.DB.probe = { [11622] = { name = "Rattlegore", flags = { 83973 }, at = mock.now - 600 }, [10508] = { name = "Ras Frostwhisper", flags = { 83975 }, at = mock.now - 600 }, [261809] = { name = "Nanaya", flags = { 96203, 100486 }, at = mock.now - 600 } }')
 mock.resetIn = 80000  # 6400 seconds into the day, so a recording from 600 seconds ago is today's
 mock.fire('PLAYER_ENTERING_WORLD')
 mock.run(6)
 mock.resetIn = 86400
 check("what Update 8's recorder wrote today is taken over when the flag is on for this character", flagof(11622) == (83973, None)
-      and ev('RP.DB.flags[11622].char') == 'Petco-Forever' and ev('RP.DB.flags[10508]') is None, flagof(11622))
+      and ev('RP.DB.flags[11622].char') == 'Petco-Forever' and ev('RP.DB.flags[10508]') is None and flagof(261809) == (96203, None), (flagof(11622), flagof(261809)))
+lua.execute('mock.flags[96203] = nil')
 lua.execute('mock.flags[83973] = nil; mock.flags[83990] = nil; RP.DB.flags = {}; RP.DB.probe = {}')
 mock.run(5)
 lua.execute('RP.C.looted = {}; RP.Fire("RP_CHANGED")')
@@ -639,6 +645,10 @@ check('the bosses the journal has as looted today are done, pairs and other name
       and left('stratlive') == 7 and left('st') == 5 and left('dmnorth') == 0 and ev('next(RP.C.looted)') is None, ev('RP.JournalStatus()'))
 lua.execute('RP.Fire("RP_CHANGED")')
 check('and the window counts them', has('80|r of 87 left today'), texts())
+lua.execute('RP.C.looted[10506] = 1')
+only = [l for l in lua.eval('RP.FlagLines()').values()][-1]
+check('debug names the bosses only the journal has', only == 'Only Dungeon Journal has (boss ids): 5719 10812 11501 11622', only)
+lua.execute('RP.C.looted[10506] = nil')
 lua.execute('RP.Tick(RP.BY_NPC[10506])')
 check('a boss the journal has as done cannot be unticked by hand', left('scholo') == 11 and ev('next(RP.C.ticked)') is None)
 lua.execute('mock.dj["Jandice Barov"] = true')
