@@ -97,17 +97,56 @@ local function HideTip()
     GameTooltip:Hide()
 end
 
--- a line of the list: "1  Scholomance            +11". Hover it for the bosses; click it and they open in the panel
--- beside the window (Update 10; click it again and the panel closes); drag it and the window moves.
+-- a line of the list: "[ ]  Scholomance            +11". Hover it for the bosses; click it and they open in the
+-- panel beside the window (Update 10; click it again and the panel closes); drag it and the window moves.
+-- (Update 14) The box on the left takes the place of the run numbers, which said nothing the order didn't: tick it
+-- and the whole dungeon is skipped for today, untick it and it is back. A tick means "off today's list", the same
+-- as a tick on a boss in the panel.
 local function Row(parent, height)
     local r = CreateFrame("Frame", nil, parent)
     r:SetHeight(height)
     r.sel = Fill(r, "BACKGROUND", 1, 1, 1, 0.12) -- its panel is open
     r.sel:SetAllPoints()
     r.sel:Hide()
-    r.n = Text(r, 13, GRAY)
-    r.n:SetPoint("LEFT", 0, 0)
-    r.n:SetWidth(16)
+    r.box = CreateFrame("Button", nil, r)
+    r.box:SetSize(18, height)
+    r.box:SetPoint("LEFT", -3, 0)
+    Fill(r.box, "HIGHLIGHT", 1, 1, 1, 0.14):SetAllPoints()
+    r.box.frame = CreateFrame("Frame", nil, r.box)
+    r.box.frame:SetSize(12, 12)
+    r.box.frame:SetPoint("CENTER")
+    Border(r.box.frame, 1, 1, 1, 0.45)
+    r.box.tick = Fill(r.box.frame, "ARTWORK", 1, 1, 1, 1)
+    r.box.tick:SetPoint("TOPLEFT", 3, -3)
+    r.box.tick:SetPoint("BOTTOMRIGHT", -3, 3)
+    r.box:SetScript("OnClick", Guard(function()
+        local d = r.d
+        if not d then return end
+        HideTip()
+        if RP.C.marked[d.key] then
+            RP.Unskip(d)
+        elseif RP.Left(d) > 0 then
+            RP.Skip(d)
+        else
+            -- nothing left there: the ticks are its bosses', so show them
+            view = d
+            Refresh()
+        end
+    end))
+    r.box:SetScript("OnEnter", Guard(function(self)
+        local d = r.d
+        if not d then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        if RP.C.marked[d.key] then
+            GameTooltip:AddLine("Skipped today. Click to bring it back.", 1, 1, 1)
+        elseif RP.Left(d) > 0 then
+            GameTooltip:AddLine("Skip this dungeon today", 1, 1, 1)
+        else
+            GameTooltip:AddLine("Done today", 1, 1, 1)
+        end
+        GameTooltip:Show()
+    end))
+    r.box:SetScript("OnLeave", HideTip)
     r.name = Text(r, 13, TEXT)
     r.name:SetPoint("LEFT", 22, 0)
     r.reals = Text(r, 13, GREEN, "RIGHT")
@@ -132,15 +171,20 @@ local function Row(parent, height)
 end
 
 -- One row of RP.Rows (Plan.lua) onto a line. Nothing ever just vanishes from the list (Update 10):
---   plan     numbered, white, green Reals: the runs the answer counts
---   more     grey: still pays today, not needed for this item
---   done     dim, "done": nothing left there today
---   skipped  dim, "skipped": you took it out for today
+--   plan     white, green Reals, empty box: the runs the answer counts, the one paying most first
+--   more     grey, empty box: still pays today, not needed for this item
+--   done     dim, "done", green tick: nothing left there today
+--   skipped  dim, "skipped", white tick: you took it out for today
 -- The dungeon you are standing in is gold and says "(here)".
 local function Paint(r, row)
     local kind = row.kind
-    r.d = row.d
-    r.n:SetText(row.n or "")
+    r.d, r.kind = row.d, kind
+    r.box.tick:SetShown(kind == "done" or kind == "skipped")
+    if kind == "done" then
+        r.box.tick:SetColorTexture(GREEN[1], GREEN[2], GREEN[3], 0.7)
+    else
+        r.box.tick:SetColorTexture(1, 1, 1, 0.7)
+    end
     r.name:SetText(row.name .. (row.here and "  (here)" or ""))
     r.reals:SetText((kind == "plan" or kind == "more") and ("+" .. row.reals) or kind)
     Color(r.name, row.here and GOLD or (kind == "plan" and TEXT or (kind == "more" and GRAY or DIM)))
@@ -458,21 +502,11 @@ local function RefreshCrates()
 end
 
 ---------------------------------------------------------------------------
--- The panel beside the window (Update 10): one dungeon's bosses. Tick the ones you already did today; skip the
--- dungeon or bring it back. The window itself stays as it is, so the plan can be watched while ticking.
+-- The panel beside the window (Update 10): one dungeon's bosses. Tick the ones you already did today. The window
+-- itself stays as it is, so the plan can be watched while ticking. (Skipping the whole dungeon is the box on its
+-- line in the list, since Update 14.)
 ---------------------------------------------------------------------------
 local SIDE_W, SIDE_PAD, CELL_H, CELL_TOP = 214, 12, 19, 56
-
--- a small text button
-local function Link(parent, label, width, justify)
-    local b = CreateFrame("Button", nil, parent)
-    b:SetSize(width, 18)
-    b.label = Text(b, 12, BLUE, justify)
-    b.label:SetPoint(justify)
-    b.label:SetText(label)
-    Fill(b, "HIGHLIGHT", 1, 1, 1, 0.10):SetAllPoints()
-    return b
-end
 
 local function BuildSide()
     side = CreateFrame("Frame", nil, f)
@@ -536,12 +570,6 @@ local function BuildSide()
 
     side.hint = Text(side, 11, DIM)
     side.hint:SetText("Tick what you already did")
-    side.skip = Link(side, "Skip today", 76, "RIGHT")
-    side.skip:SetScript("OnClick", Guard(function()
-        local d = view
-        if not d then return end
-        if RP.C.marked[d.key] then RP.Unskip(d) else RP.Skip(d) end
-    end))
 end
 
 local function RefreshSide()
@@ -573,10 +601,7 @@ local function RefreshSide()
     local y = CELL_TOP + #d.bosses * CELL_H + 6
     side.hint:ClearAllPoints()
     side.hint:SetPoint("TOPLEFT", SIDE_PAD, -(y + 3))
-    side.hint:SetShown(not skipped)
-    side.skip.label:SetText(skipped and "Bring back" or "Skip today")
-    side.skip:ClearAllPoints()
-    side.skip:SetPoint("TOPRIGHT", -SIDE_PAD, -y)
+    side.hint:SetText(skipped and "Untick it in the list to bring it back" or "Tick what you already did")
     side:SetSize(SIDE_W, y + 18 + 10)
     -- on the window's right; on its left when the screen ends there
     side:ClearAllPoints()
@@ -707,7 +732,7 @@ local function Build()
     f.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 
     -- tabs; beside them what is left today (Gear), and "2 skipped" once a dungeon is skipped: hover it for which,
-    -- click it and they all come back (one at a time: open the dungeon, "Bring back")
+    -- click it and they all come back (one at a time: untick the dungeon's box)
     f.tabGear = Tab("Gear", PAD, "gear")
     f.tabCrates = Tab("Crates", PAD + 72 + 6, "crates")
     f.tally = Text(f, 12, SOFT, "RIGHT")

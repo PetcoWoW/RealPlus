@@ -198,19 +198,19 @@ check('Belt (58 to go): seven runs, most Reals first', has('58 to go') and [r[1]
       and rows[0][0] == 'Blackrock Depths' and plan.gain == 59 and plan.short == 0, rows)
 check('Belt: the window says it and adds it up', has('Belt today in 7 runs') and '+59' in texts(), texts())
 vis = lambda: lua.eval('''(function() local out = {} for _, o in ipairs(mock.objects) do
-    if o.__kind == "Frame" and o.n and o.name and mock.visible(o) then out[#out + 1] = o.n.__text .. " " .. o.name.__text end end
+    if o.__kind == "Frame" and o.box and o.name and mock.visible(o) then out[#out + 1] = o.kind .. " " .. o.name.__text end end
     return table.concat(out, "|") end)()''').split('|')
-check('Belt: five of the seven show, with a scroll bar', len(vis()) == 5 and vis()[0] == '1 Blackrock Depths', vis())
+check('Belt: five of the seven show, with a scroll bar', len(vis()) == 5 and vis()[0] == 'plan Blackrock Depths', vis())
 wheel = lua.eval('''function(delta) for _, o in ipairs(mock.objects) do
     if o.__scripts.OnMouseWheel and mock.visible(o) then o.__scripts.OnMouseWheel(o, delta) return true end end end''')
 wheel(-1); wheel(-1); wheel(-1)
-check('Belt: the mouse wheel scrolls on to the rest of the runs', len(vis()) == 5 and vis()[0].startswith('4 ') and vis()[3].startswith('7 ') and vis()[4].startswith(' '), vis())
+check('Belt: the mouse wheel scrolls on to the rest of the runs', len(vis()) == 5 and vis()[0].startswith('plan ') and vis()[3].startswith('plan ') and vis()[4].startswith('more '), vis())
 for _ in range(12):
     wheel(-1)
-check('Belt: and stops at the last dungeon', len(vis()) == 5 and vis()[0].startswith(' '), vis())
+check('Belt: and stops at the last dungeon', len(vis()) == 5 and vis()[0].startswith('more '), vis())
 for _ in range(15):
     wheel(1)
-check('Belt: and back to the top', vis()[0] == '1 Blackrock Depths', vis())
+check('Belt: and back to the top', vis()[0] == 'plan Blackrock Depths', vis())
 check('Belt: at full height the window is still within 290', f.__h <= 290 and f.__h == 78 + (64 + 5 * 20 + 6 + 8 + 16) + 12, f.__h)
 lua.execute('RP.C.pick = "Weakness Analyzer"; RP.Fire("RP_CHANGED")')
 check('Trinket (83 to go): today takes every dungeon there is', has('83 to go') and ev('#RP.GearPlan(125).rows') == 12
@@ -311,19 +311,20 @@ check('Ring (33 to go): three numbered runs, then every other dungeon, unnumbere
       ('Lower Blackrock Spire', 'plan', 3), ('Stratholme (Living)', 'more', None)] and len(rows) == 12
       and has('Ring today in 3 runs') and '+34' in texts() and not has('skipped'), rows)
 check('the fourth line on screen is a dungeon the item does not need', row('Stratholme (Living)') is not None
-      and row('Stratholme (Living)').n.__text == '' and row('Stratholme (Living)').reals.__text == '+8')
+      and row('Stratholme (Living)').kind == 'more' and row('Stratholme (Living)').reals.__text == '+8'
+      and not row('Stratholme (Living)').box.tick.__shown and '1' not in texts() and '2' not in texts(), texts())
 r = row('Blackrock Depths')
 r.GetScript(r, 'OnEnter')(r)
 check('hover says what a click does', tiplines()[0] == 'Blackrock Depths' and tiplines()[-1] == 'Click to open', tiplines())
 press(r, drag=True)
-check('dragging a row moves the window and opens nothing', not has('Skip today'), texts())
+check('dragging a row moves the window and opens nothing', not has('Tick what you already did'), texts())
 press(r, 'RightButton')
-check('a right click opens nothing', not has('Skip today'), texts())
+check('a right click opens nothing', not has('Tick what you already did'), texts())
 tall = f.__h
 press(r)
 panel = bcell('Fineous Darkvire').__parent
 check('a click opens the bosses in a panel, and the window stays as it was', 'Blackrock Depths' in texts() and has('+11 left today')
-      and has('Tick what you already did') and 'Skip today' in texts() and has('Ring today in 3 runs') and row('Scholomance') is not None
+      and has('Tick what you already did') and has('Ring today in 3 runs') and row('Scholomance') is not None
       and f.__h == tall and bcell('Emperor Dagran Thaurissan').reals.__text == '+2', texts())
 check('the panel is as tall as its ten bosses and sits on the window\'s right', panel.__w == 214 and panel.__h == 56 + 10 * 19 + 6 + 18 + 10
       and panel.__points[1][1] == 'TOPLEFT' and len([1 for _ in panel.__points.values()]) == 1, (panel.__w, panel.__h, panel.__points[1][1]))
@@ -345,31 +346,50 @@ m = bcell('Magmus'); m.Click(m)
 check('two ticked: the dungeon counts for what is left of it', planned(75) == ['Scholomance', 'Lower Blackrock Spire', 'Blackrock Depths', 'Stratholme (Living)']
       and has('Ring today in 4 runs') and '+40' in texts() and row('Blackrock Depths').reals.__text == '+9', texts())
 press(row('Blackrock Depths'))
-check('clicking the same dungeon again closes the panel', not has('Skip today') and has('Ring today in 4 runs'), texts())
+check('clicking the same dungeon again closes the panel', not has('Tick what you already did') and has('Ring today in 4 runs'), texts())
 press(row('Blackrock Depths'))
-check('Skip today takes the dungeon out of the plan and says so in the list', click('Skip today') and ev('RP.C.marked.brd') is True
+# (Update 14) the box on a dungeon's line: tick it and the whole dungeon is skipped today
+bx = row('Blackrock Depths').box
+bx.GetScript(bx, 'OnEnter')(bx)
+check('the box says what it does', tiplines() == ['Skip this dungeon today'], tiplines())
+bx.Click(bx)
+check('ticking the box skips the dungeon, and the plan is worked out again', ev('RP.C.marked.brd') is True
       and planned(75) == ['Scholomance', 'Lower Blackrock Spire', 'Stratholme (Living)', 'Stratholme (Undead)']
       and '+38' in texts() and listed('gear')[-1] == ('Blackrock Depths', 'skipped', None) and '1 skipped' in texts(), listed('gear'))
-check('the panel stays and offers to bring it back', has('skipped today') and labelled('Bring back') is not None and not has('Skip today')
+check('the open panel says it is skipped', has('skipped today') and has('Untick it in the list to bring it back')
       and not has('Tick what you already did') and bcell('Fineous Darkvire').reals.__text == 'done' and bcell('Phalanx').reals.__text == '+1', texts())
 ph = bcell('Phalanx'); ph.Click(ph)
 check('bosses of a skipped dungeon cannot be ticked', ev('RP.C.ticked[9502]') is None)
-check('Bring back puts it in the plan again, ticks kept', click('Bring back') and ev('next(RP.C.marked)') is None and has('+9 left today')
+for _ in range(12):
+    wheel(-1)
+sb = row('Blackrock Depths')
+check('the skipped dungeon is at the end of the list with its box ticked', sb is not None and sb.kind == 'skipped' and sb.reals.__text == 'skipped'
+      and sb.box.tick.__shown and row('Scholomance') is None, vis())
+sb.box.GetScript(sb.box, 'OnEnter')(sb.box)
+check('its box offers to bring it back', tiplines() == ['Skipped today. Click to bring it back.'], tiplines())
+sb.box.Click(sb.box)
+check('unticking brings it back into the plan, boss ticks kept', ev('next(RP.C.marked)') is None and has('+9 left today')
       and 'Blackrock Depths' in planned(75) and not has('skipped') and ev('RP.C.ticked[9056]') is True, texts())
-click('Skip today')
+for _ in range(15):
+    wheel(1)
+bx = row('Blackrock Depths').box
+bx.Click(bx)
 sk = labelled('1 skipped')
 sk.GetScript(sk, 'OnEnter')(sk)
 check('hovering "1 skipped" names it', tiplines() == ['Skipped today', 'Blackrock Depths', 'Click to bring them all back'], tiplines())
 check('clicking it brings every skipped dungeon back', click('1 skipped') and ev('next(RP.C.marked)') is None and not has('skipped today')
       and ev('RP.C.ticked[9056]') is True, texts())
-check('the x closes the panel', click('x') and not has('Skip today') and bcell('Magmus') is None, texts())
+check('the x closes the panel', click('x') and not has('Tick what you already did') and bcell('Magmus') is None, texts())
 lua.execute('for _, b in ipairs(RP.BY_NPC[10363].dungeon.bosses) do RP.C.ticked[b.id] = true end RP.Fire("RP_CHANGED")')  # all of Upper Blackrock Spire
 check('a dungeon with nothing left stays in the list as done', ('Upper Blackrock Spire', 'done', None) in listed('gear')
       and 'Upper Blackrock Spire' not in planned(125), listed('gear'))
 click('Crates')
 u = row('Upper Blackrock Spire')
-check('Crates: the runs, then the done one, each saying what it is', u is not None and u.reals.__text == 'done' and u.n.__text == ''
-      and [k for _, k, _ in listed('crates')] == ['plan'] * 6 + ['done'] and row('Scholomance').n.__text == '1', listed('crates'))
+check('Crates: the runs, then the done one, each saying what it is', u is not None and u.reals.__text == 'done' and u.kind == 'done'
+      and u.box.tick.__shown and [k for _, k, _ in listed('crates')] == ['plan'] * 6 + ['done'] and row('Scholomance').kind == 'plan', listed('crates'))
+u.box.Click(u.box)
+check('the box of a done dungeon opens its bosses', has('done today') and bcell('General Drakkisath') is not None and ev('next(RP.C.marked)') is None, texts())
+click('x')
 check('Crates: the window is as tall as its seven lines', f.__h == 78 + (7 * 21 + 6 + 8 + 16) + 12 <= 290, f.__h)
 press(u)
 ud = bcell('General Drakkisath')
@@ -382,7 +402,7 @@ lua.execute('RP.Fire("RP_CHANGED")')
 check('near the screen\'s right edge the panel opens on the left', bcell('The Beast').__parent.__points[1][1] == 'TOPRIGHT', bcell('The Beast').__parent.__points[1][1])
 mock.screen = 1920
 G.RealPlus_Toggle(); G.RealPlus_Toggle()
-check('closing the window closes the panel', not has('Skip today') and has('Ring today'), texts())
+check('closing the window closes the panel', not has('Tick what you already did') and has('Ring today'), texts())
 lua.execute('RP.C.ticked = {}; RP.C.marked = {}; RP.C.looted[11622] = 1; RP.Fire("RP_CHANGED")')  # Rattlegore: a Real that Real+ saw looted
 press(row('Scholomance'))
 rt = bcell('Rattlegore')
@@ -535,12 +555,12 @@ inst('Scholomance', 289)
 mock.fire('PLAYER_ENTERING_WORLD')
 s = row('Scholomance')
 check('walk into it and it leads the list, in the plan', ev('RP.HereStatus()') == 'Where: Scholomance (number 289)'
-      and planned(75)[0] == 'Scholomance' and s is not None and s.name.__text == 'Scholomance  (here)' and s.n.__text == '1' and s.reals.__text == '+2'
+      and planned(75)[0] == 'Scholomance' and s is not None and s.name.__text == 'Scholomance  (here)' and s.kind == 'plan' and s.reals.__text == '+2'
       and has('Ring today in 5 runs'), (ev('RP.HereStatus()'), planned(75), texts()))
 lua.execute('RP.C.looted[10506] = 1; RP.C.looted[1853] = 1; RP.Fire("RP_CHANGED")')
 s = row('Scholomance')
 check('finished there: still on top, saying done, and out of the count', s is not None and s.name.__text == 'Scholomance  (here)' and s.reals.__text == 'done'
-      and s.n.__text == '' and listed('gear')[0] == ('Scholomance', 'done', None) and 'Scholomance' not in planned(75), listed('gear'))
+      and s.kind == 'done' and listed('gear')[0] == ('Scholomance', 'done', None) and 'Scholomance' not in planned(75), listed('gear'))
 lua.execute('mock.here = nil')
 mock.fire('PLAYER_ENTERING_WORLD')
 lua.execute('RP.C.looted = {}; RP.C.marked.scholo = true; RP.Fire("RP_CHANGED")')
